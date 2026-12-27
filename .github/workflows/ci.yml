@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install FluidSynth
+        run: sudo apt-get update && sudo apt-get install -y fluidsynth fluid-soundfont-gm ffmpeg
+
+      - name: Install Python dependencies
+        run: python -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
+
+      - name: Cache MuseScore_General SoundFont
+        uses: actions/cache@v4
+        with:
+          path: music-forge/soundfonts/MuseScore_General.sf2
+          key: musescore-general-sf2-ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3
+
+      # The reference SoundFont is MuseScore_General.sf2. fluid-soundfont-gm installs
+      # FluidR3_GM.sf2, which setup-soundfont would accept, so download MuseScore_General
+      # explicitly when it is not cached, and point the tests at it.
+      - name: Download MuseScore_General SoundFont
+        working-directory: music-forge
+        run: |
+          if [ ! -f soundfonts/MuseScore_General.sf2 ]; then
+            python -m music_forge setup-soundfont --force
+          fi
+          echo "ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3  soundfonts/MuseScore_General.sf2" | sha256sum -c -
+          echo "MUSIC_FORGE_SOUNDFONT=$GITHUB_WORKSPACE/music-forge/soundfonts/MuseScore_General.sf2" >> "$GITHUB_ENV"
+
+      - name: Music Forge tests
+        working-directory: music-forge
+        run: python -m pytest -q -rs
+
+      - name: Asset Forge 3D tests
+        working-directory: asset-forge-3d
+        run: python -m pytest -q -rs
+
+      - name: Asset Forge 2D tests
+        working-directory: asset-forge-2d
+        run: npm test

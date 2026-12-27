@@ -1,0 +1,19 @@
+{
+  "name": "asset-forge-2d",
+  "version": "0.1.0",
+  "description": "Procedural sprites, UI, icons, particles and tileable textures drawn by code and exported as PNG. Zero dependencies.",
+  "license": "MIT",
+  "main": "src/index.js",
+  "bin": {
+    "asset-forge-2d": "bin/asset-forge-2d.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build-asset": "node bin/asset-forge-2d.js build",
+    "demo": "node projects/rpg_demo/build_all.js",
+    "test": "node --test",
+    "lab": "node bin/asset-forge-2d.js lab"
+  }
+}

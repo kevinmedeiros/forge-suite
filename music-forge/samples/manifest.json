@@ -1,0 +1,79 @@
+{
+  "piano": {
+    "file": "piano.wav",
+    "root": "C4",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "harp": {
+    "file": "harp.wav",
+    "root": "C4",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "strings_pizz": {
+    "file": "strings_pizz.wav",
+    "root": "C3",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "organ": {
+    "file": "organ.wav",
+    "root": "C4",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "choir": {
+    "file": "choir.wav",
+    "root": "A3",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "flute": {
+    "file": "flute.wav",
+    "root": "C5",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "guitar": {
+    "file": "guitar.wav",
+    "root": "E3",
+    "type": "melodic",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "kick": {
+    "file": "kick.wav",
+    "root": "C2",
+    "type": "drum",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "snare": {
+    "file": "snare.wav",
+    "root": "D2",
+    "type": "drum",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "hihat": {
+    "file": "hihat.wav",
+    "root": "F#2",
+    "type": "drum",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  },
+  "crash": {
+    "file": "crash.wav",
+    "root": "C#3",
+    "type": "drum",
+    "license": "CC0-1.0",
+    "origin": "synthesized by scripts/build_samples.py (no third-party audio)"
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "model": "slime_knight_v2",
+  "skeleton": {
+    "bones": [
+      {
+        "name": "root",
+        "parent": null,
+        "head": [
+          0.05399,
+          0.0,
+          -0.00642
+        ],
+        "tail": [
+          0.05399,
+          0.35,
+          -0.00642
+        ],
+        "roll_deg": 0.0
+      },
+      {
+        "name": "body",
+        "parent": "root",
+        "head": [
+          0.05399,
+          0.35,
+          -0.00642
+        ],
+        "tail": [
+          0.05399,
+          0.72,
+          -0.00642
+        ],
+        "roll_deg": 0.0
+      },
+      {
+        "name": "head_helm",
+        "parent": "body",
+        "head": [
+          0.05399,
+          0.72,
+          -0.00642
+        ],
+        "tail": [
+          0.05399,
+          1.05,
+          -0.00642
+        ],
+        "roll_deg": 0.0
+      },
+      {
+        "name": "arm_left",
+        "parent": "body",
+        "head": [
+          -0.32601,
+          0.42,
+          0.04358
+        ],
+        "tail": [
+          -0.50601,
+          0.42,
+          0.11358
+        ],
+        "roll_deg": 0.0
+      },
+      {
+        "name": "arm_right",
+        "parent": "body",
+        "head": [
+          0.43399,
+          0.42,
+          0.04358
+        ],
+        "tail": [
+          0.61399,
+          0.42,
+          0.11358
+        ],
+        "roll_deg": 0.0
+      }
+    ]
+  },
+  "part_bones": {
+    "body_main": "body",
+    "body_base_skirt": "root",
+    "drip_0": "root",
+    "drip_1": "root",
+    "drip_2": "root",
+    "drip_3": "root",
+    "waist_belt": "body",
+    "belt_buckle": "body",
+    "eye_left": "body",
+    "eye_right": "body",
+    "helm_dome": "head_helm",
+    "helm_crest_ridge": "head_helm",
+    "nose_guard": "head_helm",
+    "hand_left": "arm_left",
+    "shield_wood": "arm_left",
+    "shield_boss": "arm_left",
+    "shield_band_h": "arm_left",
+    "shield_ruby": "arm_left",
+    "hand_right": "arm_right",
+    "sword_grip": "arm_right",
+    "sword_pommel": "arm_right",
+    "sword_guard": "arm_right",
+    "sword_blade": "arm_right",
+    "sword_tip": "arm_right",
+    "sword_gem": "arm_right",
+    "crown_band": "head_helm",
+    "crown_spike_0": "head_helm",
+    "crown_spike_1": "head_helm",
+    "crown_spike_2": "head_helm",
+    "crown_spike_3": "head_helm",
+    "crown_spike_4": "head_helm",
+    "crown_spike_5": "head_helm",
+    "crown_ruby": "head_helm",
+    "plume_top": "head_helm",
+    "plume_tail": "head_helm",
+    "pauldron_plate": "arm_left",
+    "pauldron_trim": "arm_left",
+    "pauldron_spike": "arm_left",
+    "pauldron_plate_mirror": "arm_left",
+    "pauldron_trim_mirror": "arm_left",
+    "pauldron_spike_mirror": "arm_left",
+    "cape_cloth": "body",
+    "cape_hem_gold": "body"
+  }
+}

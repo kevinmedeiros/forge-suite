@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Asset Forge 2D - Parameter Lab</title>
+<style>
+  :root { --bg:#1f1c19; --panel:#2b2723; --ink:#efe3c8; --muted:#b3a68c; --accent:#d8a83a; --line:#3d3731; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; }
+  header h1 { font-size:18px; margin:0; letter-spacing:.04em; }
+  header span { color:var(--muted); font-size:12px; }
+  main { display:grid; grid-template-columns: 320px 1fr; gap:18px; padding:18px 20px; }
+  .controls { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
+  .controls h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:14px 0 6px; }
+  .controls h2:first-child { margin-top:0; }
+  label.row { display:grid; grid-template-columns: 120px 1fr 44px; align-items:center; gap:8px; margin:6px 0; }
+  label.row output { text-align:right; color:var(--accent); font-variant-numeric: tabular-nums; }
+  input[type=range] { width:100%; accent-color: var(--accent); }
+  select, input[type=number], input[type=text] { background:#1a1714; color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px 6px; width:100%; }
+  .colors { display:flex; flex-wrap:wrap; gap:6px; }
+  .colors input[type=color] { width:34px; height:28px; border:1px solid var(--line); background:none; padding:0; }
+  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+  button { background:var(--accent); color:#1f1c19; border:0; border-radius:5px; padding:7px 12px; font-weight:600; cursor:pointer; }
+  button.secondary { background:#3d3731; color:var(--ink); }
+  .stage { display:flex; flex-direction:column; gap:12px; }
+  .views { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
+  .view { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .view h3 { margin:0 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
+  canvas { image-rendering: pixelated; background:
+     repeating-conic-gradient(#3a3530 0 25%, #34302b 0 50%) 0 0/16px 16px; display:block; }
+  textarea { width:100%; min-height:150px; background:#1a1714; color:#d8ccb0; border:1px solid var(--line); border-radius:6px; font:12px ui-monospace, Menlo, Consolas, monospace; padding:8px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .check { display:flex; align-items:center; gap:6px; margin:6px 0; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ASSET FORGE 2D · PARAMETER LAB</h1>
+  <span>Mesma matemática de ruído, rampas e paletas do gerador Node (src/core.js, src/canvas.js, src/noise.js)</span>
+</header>
+<main>
+  <section class="controls">
+    <h2>Preset</h2>
+    <select id="preset">
+      <option value="wood">Madeira (tábuas)</option>
+      <option value="wood_dark">Madeira escura</option>
+      <option value="dungeon_stone">Pedra de masmorra</option>
+      <option value="brick">Tijolo</option>
+      <option value="cobble">Pedras de rua</option>
+      <option value="grass">Grama</option>
+      <option value="dirt">Terra</option>
+      <option value="paper">Papel / pergaminho claro</option>
+      <option value="paper_dark">Papel escuro</option>
+      <option value="panel">Painel 9-slice (UI)</option>
+      <option value="button">Botão (UI)</option>
+    </select>
+
+    <h2>Cores da rampa (escuro → claro)</h2>
+    <div class="colors" id="colors"></div>
+    <div class="btns"><button class="secondary" id="resetColors">Restaurar cores do preset</button></div>
+
+    <h2>Parâmetros</h2>
+    <label class="row"><span>Seed</span><input type="number" id="seed" value="12" min="0" step="1"><button class="secondary" id="randSeed" title="Nova seed">🎲</button></label>
+    <label class="row"><span>Intensidade da rampa</span><input type="range" id="ramp_intensity" min="0" max="2.5" step="0.05" value="1"><output></output></label>
+    <label class="row"><span>Densidade do ruído</span><input type="range" id="noise_density" min="0.25" max="4" step="0.05" value="1"><output></output></label>
+    <label class="row"><span>Qtde. de tábuas / linhas</span><input type="range" id="plank_count" min="1" max="16" step="1" value="4"><output></output></label>
+    <label class="row"><span>Veios da madeira</span><input type="range" id="grain" min="0" max="1.5" step="0.05" value="0.65"><output></output></label>
+    <label class="row"><span>Riscos</span><input type="range" id="scratches" min="0" max="1.5" step="0.05" value="0.35"><output></output></label>
+    <label class="row"><span>Chanfro / bevel</span><input type="range" id="bevel" min="0" max="1.5" step="0.05" value="0.6"><output></output></label>
+    <label class="row"><span>Recorte do papel</span><input type="range" id="paper_cut" min="0" max="1" step="0.02" value="0.55"><output></output></label>
+    <label class="row"><span>Estilo do recorte</span><select id="cut_style"><option value="mixed">misturado</option><option value="torn">rasgado</option><option value="deckle">fibroso</option><option value="notches">entalhes laterais</option></select><span></span></label>
+    <label class="row"><span>Resolução (px)</span><input type="range" id="resolution" min="16" max="512" step="16" value="128"><output></output></label>
+    <label class="row"><span>Modo</span><select id="mode"><option value="smooth">detalhado (suavizado)</option><option value="pixel">pixel art (nítido)</option></select><span></span></label>
+    <label class="row"><span>Cores no pixel art</span><input type="range" id="pixel_colors" min="2" max="12" step="1" value="6"><output></output></label>
+    <label class="row"><span>Dithering</span><input type="range" id="dither" min="0" max="1" step="0.05" value="0.3"><output></output></label>
+    <label class="row"><span>Tema UI</span><select id="theme"><option>parchment</option><option>dark</option><option>stone</option><option>forest</option></select><span></span></label>
+    <div class="check"><input type="checkbox" id="tiled" checked><label for="tiled">Mostrar repetição 2×2 (conferir emenda)</label></div>
+
+    <div class="btns">
+      <button id="exportPng">Exportar PNG</button>
+      <button id="exportJson">Exportar preset JSON</button>
+      <button class="secondary" id="copyJson">Copiar JSON</button>
+    </div>
+    <p class="hint">O JSON exportado pode ser colado direto num script: <code>forge.tileable.tileable(preset)</code> ou <code>forge.noise.paper(preset)</code>.</p>
+  </section>
+
+  <section class="stage">
+    <div class="views">
+      <div class="view"><h3>Resultado</h3><canvas id="view"></canvas></div>
+      <div class="view"><h3>Tamanho real (1×)</h3><canvas id="real"></canvas></div>
+    </div>
+    <div class="view"><h3>Preset JSON</h3><textarea id="json" readonly></textarea></div>
+  </section>
+</main>
+
+<script src="../src/core.js"></script>
+<script src="../src/canvas.js"></script>
+<script src="../src/noise.js"></script>
+<script>
+(function () {
+  'use strict';
+  const core = AF2D.core, noise = AF2D.noise, Canvas = AF2D.canvas.Canvas;
+  const PRESET_COLORS = {
+    wood: core.PALETTES.wood,
+    wood_dark: ['#1a0f08', '#2e1c10', '#452a18', '#5c3a20', '#744a2a', '#8c5c36', '#a47044'],
+    dungeon_stone: core.PALETTES.stone,
+    brick: ['#2a1512', '#4a241c', '#6e3528', '#8e4733', '#a85a40', '#c07255', '#d6907a'],
+    cobble: core.PALETTES.stone,
+    grass: core.PALETTES.grass,
+    dirt: core.PALETTES.dirt,
+    paper: core.PALETTES.parchment,
+    paper_dark: ['#1c1712', '#2c251d', '#3c3328', '#4c4133', '#5c4f3e', '#6d5e4a', '#7e6d56'],
+  };
+  const $ = (id) => document.getElementById(id);
+  let colors = PRESET_COLORS.wood.slice();
+
+  function buildColorInputs() {
+    const box = $('colors'); box.innerHTML = '';
+    colors.forEach((c, i) => {
+      const inp = document.createElement('input');
+      inp.type = 'color'; inp.value = core.toHex(c);
+      inp.addEventListener('input', () => { colors[i] = inp.value; render(); });
+      box.appendChild(inp);
+    });
+  }
+
+  function params() {
+    const p = {
+      preset: $('preset').value,
+      seed: parseInt($('seed').value, 10) || 0,
+      resolution: parseInt($('resolution').value, 10),
+      mode: $('mode').value,
+      ramp_intensity: parseFloat($('ramp_intensity').value),
+      noise_density: parseFloat($('noise_density').value),
+    };
+    const preset = p.preset;
+    if (preset.startsWith('wood')) Object.assign(p, { plank_count: +$('plank_count').value, grain: +$('grain').value, scratches: +$('scratches').value, bevel: +$('bevel').value });
+    if (['dungeon_stone', 'brick', 'cobble'].includes(preset)) Object.assign(p, { rows: +$('plank_count').value, bevel: +$('bevel').value });
+    if (preset.startsWith('paper')) Object.assign(p, { paper_cut: +$('paper_cut').value, cut_style: $('cut_style').value, variant: preset === 'paper_dark' ? 'dark' : 'light' });
+    if (preset === 'panel' || preset === 'button') p.theme = $('theme').value;
+    if (PRESET_COLORS[preset]) p.colors = colors.slice();
+    if (p.mode === 'pixel') Object.assign(p, { pixel_colors: +$('pixel_colors').value, dither: +$('dither').value });
+    return p;
+  }
+
+  // Same dispatch as src/generators/tileable.js (kept in sync; browser has no require()).
+  function generate(p) {
+    const preset = p.preset;
+    let c;
+    if (preset === 'wood' || preset === 'wood_dark') c = noise.woodPlanks(Object.assign({ segments: 2 }, p));
+    else if (preset === 'dungeon_stone') c = noise.stoneTiles(Object.assign({ style: 'dungeon', cols: Math.max(1, Math.round(p.rows * 0.75)) }, p));
+    else if (preset === 'brick') c = noise.stoneTiles(Object.assign({}, p, { style: 'brick', rows: p.rows * 2, cols: p.rows }));
+    else if (preset === 'cobble') c = noise.stoneTiles(Object.assign({ style: 'cobble', cells: Math.round(p.rows * 1.5) }, p));
+    else if (preset === 'grass' || preset === 'dirt') c = noise.ground(Object.assign({ kind: preset }, p));
+    else if (preset === 'paper' || preset === 'paper_dark') c = noise.paper(p);
+    else if (preset === 'panel' || preset === 'button') return uiPreview(p);
+    if (p.mode === 'pixel' && p.colors && !preset.startsWith('paper')) {
+      const ramp = new core.Ramp(p.colors, { intensity: p.ramp_intensity });
+      c.quantize(ramp.toArray(p.pixel_colors || 6), { dither: p.dither == null ? 0.3 : p.dither, binaryAlpha: true });
+    }
+    return c;
+  }
+
+  // Minimal UI preview using the same primitives (panels/buttons are generated in Node by src/generators/ui.js).
+  function uiPreview(p) {
+    const S = p.resolution;
+    const c = new Canvas(S, p.preset === 'button' ? Math.round(S / 3) : S, { mode: p.mode, seed: p.seed });
+    const themes = {
+      parchment: { frame: ['#2a1a10', '#6e4526', '#b07a45'], fill: ['#b08a52', '#e2c592', '#f0dcb0'], border: '#1e120a' },
+      dark: { frame: ['#1a1b20', '#474b55', '#8a909c'], fill: ['#14151a', '#262932', '#3a3f4a'], border: '#0b0b0e' },
+      stone: { frame: ['#1e1f24', '#4c5058', '#838993'], fill: ['#23252b', '#3b3f48', '#545a64'], border: '#101115' },
+      forest: { frame: ['#1f2414', '#4a5a2a', '#7f914c'], fill: ['#2b3320', '#465434', '#627448'], border: '#12160b' },
+    };
+    const t = themes[p.theme || 'parchment'];
+    const W = c.width, H = c.height, b = Math.max(3, Math.round(Math.min(W, H) * 0.12));
+    c.roundedRect(0, 0, W, H, b * 0.5, t.border);
+    const wood = noise.woodPlanks({ seed: p.seed, resolution: [W, H], plank_count: 3, segments: 1, colors: t.frame, knots: 0 });
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const e = Math.min(x, y, W - 1 - x, H - 1 - y);
+      if (e >= 1 && e < b) c.setPixel(x, y, wood.getPixel(x, y));
+    }
+    const fill = new core.Ramp(t.fill, { intensity: p.ramp_intensity });
+    for (let y = b; y < H - b; y++) for (let x = b; x < W - b; x++) {
+      const n = noise.fbm(x / W * 4 * p.noise_density, y / H * 4 * p.noise_density, p.seed, { octaves: 3 });
+      c.setPixel(x, y, fill.sample(0.55 + (n - 0.5) * 0.35));
+    }
+    return c;
+  }
+
+  function toImageData(cnv, c) {
+    const ctx = cnv.getContext('2d');
+    cnv.width = c.width; cnv.height = c.height;
+    const img = ctx.createImageData(c.width, c.height);
+    img.data.set(c.data);
+    ctx.putImageData(img, 0, 0);
+  }
+
+  let current = null;
+  function render() {
+    const p = params();
+    document.querySelectorAll('label.row input[type=range]').forEach((r) => { r.nextElementSibling.value = r.value; });
+    current = generate(p);
+    const tileable = !p.preset.startsWith('paper') && p.preset !== 'panel' && p.preset !== 'button';
+    let shown = current;
+    if (tileable && $('tiled').checked) {
+      shown = new Canvas(current.width * 2, current.height * 2, { mode: current.mode });
+      for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) shown.drawImage(current, x * current.width, y * current.height);
+    }
+    toImageData($('view'), shown);
+    const scale = Math.max(1, Math.floor(512 / Math.max(shown.width, shown.height)));
+    $('view').style.width = shown.width * scale + 'px';
+    toImageData($('real'), current);
+    $('json').value = JSON.stringify(p, null, 2);
+  }
+
+  function download(blob, name) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  $('preset').addEventListener('change', () => {
+    const pr = $('preset').value;
+    colors = (PRESET_COLORS[pr] || PRESET_COLORS.wood).slice();
+    if (pr.startsWith('paper') && +$('resolution').value < 128) $('resolution').value = 256;
+    buildColorInputs(); render();
+  });
+  $('resetColors').addEventListener('click', () => { colors = (PRESET_COLORS[$('preset').value] || PRESET_COLORS.wood).slice(); buildColorInputs(); render(); });
+  $('randSeed').addEventListener('click', () => { $('seed').value = Math.floor(Math.random() * 100000); render(); });
+  document.querySelectorAll('input, select').forEach((el) => el.addEventListener('input', render));
+  $('exportPng').addEventListener('click', () => {
+    const c = document.createElement('canvas');
+    c.width = current.width; c.height = current.height;
+    const ctx = c.getContext('2d'); const img = ctx.createImageData(c.width, c.height); img.data.set(current.data); ctx.putImageData(img, 0, 0);
+    c.toBlob((b) => download(b, 'asset-forge-2d_' + $('preset').value + '_seed' + $('seed').value + '.png'), 'image/png');
+  });
+  $('exportJson').addEventListener('click', () => download(new Blob([JSON.stringify(params(), null, 2) + '\n'], { type: 'application/json' }), 'asset-forge-2d_' + $('preset').value + '.preset.json'));
+  $('copyJson').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText($('json').value); });
+
+  buildColorInputs();
+  render();
+  window.AF2DLab = { params, generate, render };
+})();
+</script>
+</body>
+</html>

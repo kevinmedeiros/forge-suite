@@ -1,0 +1,10 @@
+{
+  "preset": "wood",
+  "seed": 12,
+  "resolution": 128,
+  "plank_count": 4,
+  "noise_density": 1,
+  "ramp_intensity": 1.1,
+  "grain": 0.65,
+  "scratches": 0.35
+}

@@ -1,0 +1,142 @@
+# Asset Forge 2D
+
+Biblioteca **JavaScript / Node.js** para gerar assets 2D de jogo **por código** e exportar **PNG**: sprites pixel art, UI (painéis 9-slice, botões, barras, slots), ícones, partículas e texturas tileable. Inclui um **laboratório de parâmetros** em HTML para ajustar texturas ao vivo.
+
+> **Filosofia.** O Asset Forge 2D segue a ideia de *arte como código*: uma biblioteca JavaScript desenha ilustrações, UI, ícones, partículas e sprites por código e renderiza tudo em PNG para importar no jogo. Um laboratório no navegador permite ajustar cores, preset, intensidade das rampas, recorte do papel, densidade do ruído, quantidade de tábuas/riscos e resolução (pixel art vs detalhado), e exportar os parâmetros como JSON.
+
+## Características
+
+- **Zero dependências.** Encoder/decoder PNG próprio sobre o zlib do Node. Roda igual em Windows, macOS e Linux, sem compilação nativa. Requer Node >= 18.
+- **Determinístico.** Mesma seed = mesmos pixels = mesmo PNG, em qualquer sistema.
+- **Dois modos de render:** smooth (bordas suavizadas por distância assinada, UI/ícones em alta resolução) e pixel (bordas duras, alpha binário, pixel art nítido).
+- **Mesmos fontes no Node e no navegador:** src/core.js, src/canvas.js e src/noise.js são UMD; o laboratório carrega exatamente esses arquivos (verificado pixel a pixel: diferença 0).
+
+## Início rápido
+
+~~~bash
+cd forge-suite/asset-forge-2d
+npm test                                   # testes automatizados (node --test)
+npm run demo                               # gera projects/rpg_demo -> out/ + out/showcase.png
+npm run build-asset -- projects/rpg_demo/generate_ui_kit.js --out out
+node bin/asset-forge-2d.js sheet out --out out/contact_sheet.png --columns 8
+npm run lab                                # mostra o caminho de lab/index.html (abra no navegador)
+~~~
+
+## CLI
+
+| Comando | O que faz |
+|---|---|
+| node bin/asset-forge-2d.js build <script.js> [--out <dir>] | Executa um script de asset. Padrão de saída: out/ ao lado do script. |
+| node bin/asset-forge-2d.js sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title T] | Monta uma folha de contato rotulada com todos os PNG da pasta (recursivo). |
+| node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites e paletas. |
+| node bin/asset-forge-2d.js lab | Imprime o caminho do laboratório. |
+
+### Formato de um script de asset
+
+~~~js
+// projects/meu_jogo/generate_painel.js
+module.exports = function build(forge, ctx) {
+  const p = forge.ui.panel(96, 64, { theme: 'parchment', seed: 3 });
+  ctx.save('ui/painel', p);          // -> <out>/ui/painel.png
+  ctx.saveJSON('ui/painel.meta', { ok: true });
+  // ou: return { 'ui/painel.png': p };
+};
+~~~
+
+ctx.outDir, ctx.scriptDir, ctx.save(nome, canvas), ctx.saveJSON(nome, obj), ctx.log(...).
+
+## API (resumo)
+
+~~~js
+const forge = require('./src');           // ou caminho até asset-forge-2d/src
+
+// Canvas
+const c = forge.createCanvas(64, 64, { mode: 'smooth', seed: 1 });
+c.rect(x, y, w, h, cor)            c.strokeRect(...)        c.roundedRect(x, y, w, h, r, cor, { strokeWidth })
+c.circle(cx, cy, r, cor, opts)     c.ellipse(cx, cy, rx, ry, cor)   c.polygon([[x,y],...], cor)
+c.line(x0, y0, x1, y1, cor, largura)                          c.bezier([x,y],[x,y],[x,y],[x,y], cor, largura)
+c.gradient({ type: 'linear'|'radial', colors: [...], direction, rect, mask: 'alpha', steps })
+c.outline('#1a1410', { width: 1, inside: false })            c.dropShadow({ dx, dy, blur, color, opacity })
+c.glow(cor, raio, opacidade)       c.nineSlice(src, dx, dy, dw, dh, margens, { scale, mode: 'stretch'|'tile' })
+c.quantize(paleta, { dither: 0..1, matrix: 2|4|8 })          c.drawImage(outro, dx, dy, { scale, alpha, tint })
+c.scaleNearest(4)  c.mirrorLeftToRight()  c.flipX()  c.crop(x, y, w, h)  c.wrap = true // desenho tileable
+forge.savePNG(c, 'arquivo.png');  forge.loadPNG('arquivo.png');
+~~~
+
+### Ruído e texturas (forge.noise)
+
+- valueNoise, perlin, worley, fbm, ridged — todos aceitam period para repetição perfeita.
+- woodPlanks({ seed, resolution, plank_count, grain, scratches, bevel, segments, direction, knots, noise_density, ramp_intensity, colors, mode })
+- stoneTiles({ style: 'dungeon'|'brick'|'cobble', rows, cols, cells, mortar, bevel, cracks, ... })
+- ground({ kind: 'grass'|'dirt', blades, pebbles, flowers, cracks, ... })
+- paper({ seed, resolution, variant: 'light'|'dark', paper_cut: 0..1, cut_style: 'torn'|'deckle'|'notches'|'mixed', stains, fibers, shadow }) — fundo transparente fora do papel.
+- remapRamp(canvas, cores, { intensity, steps }), quantizePalette(canvas, paleta, { dither }).
+- forge.Ramp, forge.PALETTES, forge.color.{ parseColor, shade, mix, makeRamp, toHex }.
+
+### Geradores (src/generators)
+
+| Módulo | Funções |
+|---|---|
+| forge.sprite | fromPixelMap(linhas, legenda, { outline, shading, symmetry, scale }), layeredSprite(def) (partes em camadas, simetria, outline), autoShade(canvas), template('hero'/'slime'/'coin'/'heart'), packSheet(itens, { columns, padding }) -> { image, frames }, bobFrames(sprite) |
+| forge.ui | panelSource({ theme, size, border }) -> { image, margins } (fonte 9-slice), panel(w, h, opts), button(w, h, { state: 'normal'/'hover'/'pressed'/'disabled', label }), buttonStates(w, h), bar(w, h, { kind: 'health'/'mana'/'xp'/'stamina', value, segments, label }), slot(tamanho, { icon, state, rarity }); temas: parchment, dark, stone, forest. Fonte bitmap 5x7 embutida (forge.font.drawText). |
+| forge.icons | potion({ size, liquid, shape: 'round'/'flask'/'tall'/'diamond', fill, glow }), sword, shield, gem, key, scroll, icon(nome, opts) |
+| forge.particles | glow, spark, smoke, slash, ring, particle(nome, { size, frames, color, seed }) -> { image, frames, frameSize } (quadros em linha) |
+| forge.tileable | tileable({ preset, seed, resolution, noise_density, plank_count, ramp_intensity, mode }), repeat(tile, nx, ny), seamScore(tile); presets: wood, wood_dark, dungeon_stone, brick, cobble, grass, dirt |
+
+## Laboratório de parâmetros (lab/index.html)
+
+Abra lab/index.html no navegador (não precisa de servidor nem build). Controles:
+
+- **Preset:** madeira, madeira escura, pedra de masmorra, tijolo, pedras de rua, grama, terra, papel claro, papel escuro, painel 9-slice, botão.
+- **Cores** da rampa (do escuro ao claro), **seed**, **intensidade da rampa**, **densidade do ruído**, **quantidade de tábuas/linhas**, veios, riscos, chanfro.
+- **Recorte do papel** (0 = chapado, 1 = bem rasgado) e **estilo do recorte** (misturado, rasgado, fibroso, entalhes).
+- **Resolução** e **modo** pixel art vs detalhado, número de cores e dithering no pixel art.
+- Visualização **2x2** para conferir emenda e visualização em **tamanho real**.
+- **Exportar PNG** (o asset em tamanho real) e **Exportar preset JSON** com os parâmetros exatos. O JSON pode ser usado direto:
+
+~~~js
+const preset = require('./wood.preset.json');
+const img = preset.preset.startsWith('paper') ? forge.noise.paper(preset) : forge.tileable.tileable(preset);
+~~~
+
+Fluxo sugerido: você ajusta no laboratório, exporta o JSON e entrega ao agente para produzir os assets finais.
+
+## Demo RPG
+
+projects/rpg_demo/ contém SPEC.md (direção de arte), generate_ui_kit.js, generate_potion_icons.js, generate_wood_tile.js, generate_particles.js, generate_sprites.js, showcase.js e build_all.js. npm run demo gera tudo em out/, incluindo out/showcase.png.
+
+## Usar com Claude Code e Codex
+
+A skill está em SKILL.md e copiada para:
+
+- .claude/skills/asset-forge-2d/SKILL.md (Claude Code)
+- .agents/skills/asset-forge-2d/SKILL.md e .codex/skills/asset-forge-2d/SKILL.md (Codex)
+
+Para usar em outro projeto, copie a pasta asset-forge-2d/ para o projeto e copie a skill para a pasta de skills correspondente.
+
+## Estrutura
+
+~~~
+asset-forge-2d/
+  bin/asset-forge-2d.js        CLI (build, sheet, presets, lab)
+  src/core.js                  PRNG com seed, cores, rampas, paletas (UMD: Node + navegador)
+  src/canvas.js                Canvas de pixels, primitivas, outline, sombra, 9-slice, dithering (UMD)
+  src/noise.js                 Ruídos tileable, madeira, pedra, chão, papel, remapeamento de rampa (UMD)
+  src/png.js                   Encoder/decoder PNG RGBA (zlib nativo do Node)
+  src/font.js                  Fonte bitmap 5x7
+  src/sheet.js                 Folha de contato
+  src/generators/              sprite.js, ui.js, icons.js, particles.js, tileable.js
+  src/index.js                 API pública
+  lab/index.html               Laboratório de parâmetros
+  projects/rpg_demo/           Demo
+  test/forge.test.js           Testes (node --test)
+  out/                         PNGs gerados
+~~~
+
+## Testes
+
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e integridade do laboratório.
+
+## Licença
+
+MIT. Veja [LICENSE](LICENSE).

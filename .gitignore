@@ -1,0 +1,23 @@
+# SoundFonts (MuseScore_General.sf2 tem ~216 MB, acima do limite de 100 MB do GitHub).
+# Baixe com: cd music-forge && python -m music_forge setup-soundfont
+**/soundfonts/*.sf2
+**/soundfonts/*.sf3
+!**/soundfonts/*License*.md
+
+# Previews WAV grandes: os .ogg ficam versionados
+music-forge/out/*.wav
+
+# Python
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.venv/
+**/venv/
+**/*.egg-info/
+
+# Node
+**/node_modules/
+
+# SO / editores
+**/.DS_Store
+**/Thumbs.db

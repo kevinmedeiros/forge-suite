@@ -1,0 +1,163 @@
+import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from music_forge.renderer import check_song, load_song, render_song, seam_metrics  # noqa: E402
+from music_forge.soundfont import (DRUM_HITS, REAL_INSTRUMENTS, find_default_soundfont,  # noqa: E402
+                                   fluidsynth_path)
+from music_forge.theory import MusicError  # noqa: E402
+
+needs_sf = pytest.mark.skipif(not fluidsynth_path() or find_default_soundfont() is None,
+                              reason="FluidSynth or a SoundFont is not installed (run setup-soundfont)")
+REAL_DEMOS = [ROOT / "songs" / "dungeon_orchestral.json", ROOT / "songs" / "tavern_acoustic.json"]
+
+
+def song(tracks, **kw):
+    s = {"bpm": 120, "time_signature": [4, 4], "bars": 2, "loop": True, "master_volume": 0.9, "tracks": tracks}
+    s.update(kw)
+    return s
+
+
+def expected_len(s, sr=44100):
+    num, den = s.get("time_signature", [4, 4])
+    return round(s["bars"] * num * 4 / den * 60 / s["bpm"] * sr)
+
+
+def test_environment_has_fluidsynth_and_soundfont():
+    assert fluidsynth_path(), "fluidsynth missing"
+    sf = find_default_soundfont()
+    assert sf is not None and sf.stat().st_size > 10_000_000
+
+
+def test_real_aliases_cover_requested_instruments():
+    for name in ["piano", "strings", "cello", "violin", "harp", "flute", "oboe", "french_horn",
+                 "acoustic_guitar", "nylon_guitar", "electric_bass", "choir", "timpani", "drums"]:
+        assert name in REAL_INSTRUMENTS
+    assert REAL_INSTRUMENTS["drums"][2] is True
+    for hit in ["kick", "snare", "hihat_closed", "hihat_open", "ride", "crash", "tom_low", "tom_mid", "shaker"]:
+        assert hit in DRUM_HITS
+
+
+@needs_sf
+@pytest.mark.parametrize("inst", ["real:piano", "real:strings", "real:cello", "real:violin", "real:harp",
+                                  "real:flute", "real:oboe", "real:french_horn", "real:nylon_guitar",
+                                  "real:acoustic_guitar", "real:electric_bass", "real:choir", "real:timpani"])
+def test_melodic_real_presets_render(inst):
+    s = song([{"instrument": inst, "notes": [["C3", 0, 1], ["E3", 1, 1], ["G3", 2, 2]]}], reverb=0.1)
+    a = render_song(s).audio
+    assert np.all(np.isfinite(a))
+    assert np.max(np.abs(a)) > 0.02, inst
+    assert np.max(np.abs(a)) <= 1.0
+    assert len(a) == expected_len(s)
+
+
+@needs_sf
+def test_drum_channel_named_hits():
+    hits = ["kick", "hihat_closed", "snare", "hihat_open", "kick", "ride", "snare", "crash"]
+    s = song([{"instrument": "real:drums", "pattern": hits, "step": 0.5}])
+    a = render_song(s).audio
+    assert np.max(np.abs(a)) > 0.05
+    assert len(a) == expected_len(s)
+    # different named hits produce different sounds
+    k = render_song(song([{"instrument": "real:drums", "notes": [["kick", 0, 0.5]]}], bars=1)).audio
+    c = render_song(song([{"instrument": "real:drums", "notes": [["crash", 0, 0.5]]}], bars=1)).audio
+    n = min(len(k), len(c))
+    assert not np.allclose(k[:n] / np.abs(k).max(), c[:n] / np.abs(c).max(), atol=1e-3)
+    bad = song([{"instrument": "real:cello", "pattern": ["kick", "-", "-", "-"]}])
+    errors, _ = check_song(bad, ROOT)
+    assert errors  # drum names only valid on kit tracks
+
+
+@needs_sf
+def test_real_render_deterministic():
+    s, d = load_song(REAL_DEMOS[1])
+    a = render_song(s, d).audio
+    b = render_song(json.loads(REAL_DEMOS[1].read_text()), d).audio
+    assert np.array_equal(a, b)
+
+
+@needs_sf
+@pytest.mark.parametrize("path", REAL_DEMOS, ids=lambda p: p.stem)
+def test_real_demos_loop_clean_stereo_rich(path):
+    s, d = load_song(path)
+    assert all(t["instrument"].startswith("real:") for t in s["tracks"])
+    res = render_song(s, d)
+    a = res.audio
+    assert np.all(np.isfinite(a))
+    assert len(a) == expected_len(s) == res.loop_samples
+    assert res.peak <= 1.0 and res.peak > 0.3
+    m = seam_metrics(a)
+    assert m["ratio"] <= 1.5, m
+    # real stereo image (channels not identical)
+    assert np.corrcoef(a[:, 0], a[:, 1])[0, 1] < 0.999
+    # non-silent and spectrally rich: energy in low, mid and upper-mid bands
+    mono = a.mean(1)
+    sp = np.abs(np.fft.rfft(mono)) ** 2
+    f = np.fft.rfftfreq(len(mono), 1 / res.sample_rate)
+    tot = sp.sum()
+    for lo, hi in [(30, 200), (200, 1000), (1000, 5000)]:
+        assert sp[(f >= lo) & (f < hi)].sum() / tot > 0.005, (path.stem, lo, hi)
+
+
+@needs_sf
+def test_real_tail_wraps_to_loop_start():
+    s = song([{"instrument": "real:harp", "notes": [["C4", 7, 1]]}], reverb=0)
+    a = render_song(s).audio
+    s2 = dict(s, loop=False)
+    b = render_song(s2).audio
+    head = slice(0, 44100)
+    assert np.sqrt(np.mean(a[head] ** 2)) > 1e-3
+    assert np.sqrt(np.mean(b[head] ** 2)) < 1e-4
+
+
+@needs_sf
+def test_real_pan_and_humanize():
+    left = render_song(song([{"instrument": "real:cello", "pan": -1, "notes": [["C3", 0, 2]]}])).audio
+    assert np.max(np.abs(left[:, 0])) > 0.05 and np.max(np.abs(left[:, 1])) < 1e-3
+    base = {"instrument": "real:nylon_guitar", "pattern": ["E3", "G3", "B3", "E4"] * 2,
+            "humanize": {"timing_ms": 15, "velocity": 0.15, "seed": 1}}
+    a = render_song(song([base])).audio
+    b = render_song(song([json.loads(json.dumps(base))])).audio
+    other = json.loads(json.dumps(base))
+    other["humanize"]["seed"] = 2
+    c = render_song(song([other])).audio
+    assert np.array_equal(a, b) and not np.array_equal(a, c)
+
+
+@needs_sf
+def test_cli_real_demo_render_and_validate(tmp_path):
+    v = subprocess.run([sys.executable, "-m", "music_forge", "validate", str(REAL_DEMOS[0]), "--json"],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert v.returncode == 0, v.stdout + v.stderr
+    assert json.loads(v.stdout)["exact_loop_length"]
+    r = subprocess.run([sys.executable, "-m", "music_forge", "render", str(REAL_DEMOS[0]),
+                        "-o", str(tmp_path / "d.wav"), "--ogg"], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    assert (tmp_path / "d.wav").exists() and (tmp_path / "d.ogg").exists()
+
+
+def test_unknown_real_alias_reported():
+    errors, _ = check_song(song([{"instrument": "real:kazoo_xyz", "pattern": ["C4"]}]), ROOT)
+    assert any("unknown real instrument" in e for e in errors)
+
+
+def test_instruments_lists_real():
+    r = subprocess.run([sys.executable, "-m", "music_forge", "instruments", "--json"],
+                       cwd=ROOT, capture_output=True, text=True)
+    info = json.loads(r.stdout)
+    assert "real:cello" in info["real"] and "kick" in info["drum_hits"]
+
+
+def test_setup_soundfont_check():
+    r = subprocess.run([sys.executable, "-m", "music_forge", "setup-soundfont", "--check"],
+                       cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ready for real:* instruments" in r.stdout
