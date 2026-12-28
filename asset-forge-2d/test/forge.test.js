@@ -355,3 +355,51 @@ test('bar labels keep their accents inside the bar', (t) => {
     }
   }
 });
+
+test('CLI reports script errors in a few lines, with the line of the script', () => {
+  const dir = tmpdir();
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
+  const script = (name, text) => { fs.writeFileSync(path.join(dir, name), text); return name; };
+  script('base.js', "module.exports = (forge) =>\n  forge.icons.icon('banana', 32);\n");
+  const cases = [
+    ['theme.js', "module.exports = (forge) => {\n  forge.ui.button(90, 30, { theme: 'neon' });\n};\n", /^ERROR: Unknown UI theme: neon/, 'theme.js:2'],
+    ['typo.js', 'module.exports = (forge) => {\n\n  forge.ui.buton(90, 30);\n};\n', /^ERROR: TypeError: forge\.ui\.buton is not a function/, 'typo.js:3'],
+    ['async.js', "module.exports = async () => {\n  await null;\n  throw new Error('late');\n};\n", /^ERROR: late/, 'async.js:3'],
+    ['syntax.js', 'module.exports = () => {\n  const = 3;\n};\n', /^ERROR: SyntaxError: /, 'syntax.js:2'],
+    ['imports.js', "\nrequire('./nothing');\n", /^ERROR: Cannot find module '\.\/nothing'/, 'imports.js:2'],
+    ['variant.js', "module.exports = (forge) => {\n  require('./base')(forge);\n};\n", /^ERROR: Unknown icon: banana/, 'base.js:2'],
+    ['text.js', "module.exports = () => { throw 'plain text'; };\n", /^ERROR: plain text/, null],
+  ];
+  for (const [name, text, message, location] of cases) {
+    const r = cli('build', script(name, text), '--out', 'out');
+    const lines = r.stderr.trim().split('\n');
+    assert.equal(r.status, 1, name);
+    assert.match(lines[0], message);
+    assert.ok(lines.length <= 3 && /--traceback/.test(lines[lines.length - 1]), r.stderr);
+    assert.equal(lines.find((l) => l.startsWith('  at ')), location ? '  at ' + location : undefined, r.stderr);
+    if (location) assert.match(cli('build', '--traceback', name, '--out', 'out').stderr, /\n\s+at .+:\d+:\d+/, name + ' with --traceback');
+  }
+});
+
+test('CLI explains wrong arguments and unreadable images', () => {
+  const dir = tmpdir();
+  const cli = (...args) => spawnSync(process.execPath, [CLI, ...args], { cwd: dir, encoding: 'utf8' });
+  fs.mkdirSync(path.join(dir, 'empty'));
+  fs.mkdirSync(path.join(dir, 'broken'));
+  fs.writeFileSync(path.join(dir, 'broken', 'potion.png'), 'not an image');
+  fs.writeFileSync(path.join(dir, 'ok.js'), "module.exports = (forge, ctx) => { ctx.save('a', forge.createCanvas(4, 4)); };\n");
+  for (const [args, status, message] of [
+    [['build', 'ok.js', '--out'], 2, /^ERROR: --out needs a value\n$/],
+    [['sheet', 'nowhere'], 2, /^ERROR: Folder not found: .*nowhere\n$/],
+    [['sheet', 'ok.js'], 2, /^ERROR: Folder not found: .*ok\.js\n$/],
+    [['sheet', 'broken', '--columns', 'abc'], 2, /^ERROR: --columns must be a positive integer, got abc\n$/],
+    [['sheet', 'broken', '--cell', '0'], 2, /^ERROR: --cell must be a positive integer, got 0\n$/],
+    [['sheet', 'empty'], 1, /^ERROR: No PNG files found in /],
+    [['sheet', 'broken'], 1, /^ERROR: Cannot read .*potion\.png: /],
+  ]) {
+    const r = cli(...args);
+    assert.equal(r.status, status, args.join(' ') + '\n' + r.stderr);
+    assert.match(r.stderr, message);
+    assert.ok(!/\n\s+at /.test(r.stderr), r.stderr);
+  }
+});

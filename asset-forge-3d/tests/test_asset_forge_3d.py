@@ -584,3 +584,78 @@ def test_every_listed_pattern_has_its_own_look():
     for i, a in enumerate(names):
         for b in names[i + 1:]:
             assert not np.allclose(looks[a], looks[b]), (a, b)
+
+
+def _run_cli(capsys, *args) -> tuple[int, str, str]:
+    from asset_forge_3d.__main__ import main
+
+    code = main([str(a) for a in args])
+    out, err = capsys.readouterr()
+    return code, out, err
+
+
+@pytest.mark.parametrize(
+    "body, message, line",
+    [
+        ("    m.root.add_box('b', size=(0, 1, 1))\n", "ERROR: Box size must be positive, got (0, 1, 1)", 4),
+        ("    m.root.add_box('b', sized=(1, 1, 1))\n", "ERROR: TypeError: ", 4),
+        ("    m.root.add_box('b', size=(1, 1, 1)\n", "ERROR: SyntaxError: ", 4),
+        ("    import module_that_does_not_exist\n", "ERROR: ModuleNotFoundError: No module named", 4),
+        ("    m.add_material(MaterialSpec('w', base_color='#GGG'))\n    m.root.add_box('b', material_id='w')\n",
+         "ERROR: Invalid hex color: '#GGG'", None),
+        ("", "ERROR: Cannot bake textures for an empty AssetModel", None),
+        ("    return 3\n", "ERROR: build_asset() must return an AssetModel, got int", None),
+    ],
+    ids=["value", "argument", "syntax", "import", "color", "empty", "return"],
+)
+def test_cli_build_reports_script_errors_in_a_few_lines(tmp_path: Path, capsys, body: str, message: str, line):
+    script = tmp_path / "generate_bad.py"
+    script.write_text(
+        "from asset_forge_3d import AssetModel, MaterialSpec\ndef build_asset():\n    m = AssetModel('x')\n" + body + "    return m\n"
+    )
+    args = ["build", script, "--out-dir", tmp_path / "out", "--no-preview", "--tex-size", "64"]
+    code, _, err = _run_cli(capsys, *args)
+    assert code == 1
+    lines = err.splitlines()
+    assert lines[0].startswith(message), err
+    assert len(lines) <= 3 and "--traceback" in lines[-1], err
+    location = [text for text in lines if text.startswith("  at ")]
+    assert bool(location) == bool(line), err
+    if line:
+        assert location[0].endswith(f"generate_bad.py:{line}"), err
+
+    with pytest.raises(Exception):
+        _run_cli(capsys, *args, "--traceback")
+
+
+def test_cli_error_points_to_the_imported_script_that_caused_it(tmp_path: Path, capsys):
+    (tmp_path / "base_for_error_test.py").write_text("def part(group):\n\n    group.add_sphere('s', radius=-1)\n")
+    script = tmp_path / "generate_variant.py"
+    script.write_text(
+        "from asset_forge_3d import AssetModel\nimport base_for_error_test\n"
+        "def build_asset():\n    m = AssetModel('x')\n    base_for_error_test.part(m.root)\n    return m\n"
+    )
+    code, _, err = _run_cli(capsys, "build", script, "--out-dir", tmp_path / "out")
+    assert code == 1
+    assert err.splitlines()[:1] == ["ERROR: Sphere radius must be positive"]
+    assert err.splitlines()[1].endswith("base_for_error_test.py:3")
+
+
+def test_cli_rejects_sizes_that_cannot_work(tmp_path: Path, capsys):
+    for option in ("--tex-size", "--preview-size"):
+        for value in ("0", "-5", "big"):
+            with pytest.raises(SystemExit) as exit_info:
+                _run_cli(capsys, "build", "any.py", option, value)
+            assert exit_info.value.code == 2
+            assert f"{option}: '{value}' is not a positive integer" in capsys.readouterr().err
+
+
+def test_cli_validate_reports_unreadable_files(tmp_path: Path, capsys):
+    corrupt = tmp_path / "corrupt.glb"
+    corrupt.write_bytes(b"not a model")
+    for path in (corrupt, tmp_path):
+        code, out, err = _run_cli(capsys, "validate", path)
+        assert code == 1 and err == ""
+        assert "Validation: FAIL" in out and path.name in out
+    code, out, _ = _run_cli(capsys, "validate", corrupt, "--json")
+    assert code == 1 and json.loads(out)["passed"] is False

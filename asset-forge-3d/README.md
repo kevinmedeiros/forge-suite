@@ -78,6 +78,8 @@ python3 -m asset_forge_3d validate <model.glb> [options]
   --json                 Print validation report as JSON
 ```
 
+An error is reported in a few lines, with the line of your script that caused it. Add `--traceback` to either command to see the full Python traceback.
+
 ---
 
 ## Python API Overview

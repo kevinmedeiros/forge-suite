@@ -4,6 +4,7 @@ convex edge wear, directional gradients, UV atlas packing, and optional external
 from __future__ import annotations
 
 import math
+import re
 import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -26,7 +27,7 @@ def parse_color(color: str | Sequence[int | float]) -> np.ndarray:
         s = color.strip().lstrip("#")
         if len(s) == 3:
             s = "".join(c * 2 for c in s)
-        if len(s) != 6:
+        if not re.fullmatch("[0-9a-fA-F]{6}", s):
             raise ValueError(f"Invalid hex color: {color!r}")
         r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
         return np.array([r / 255.0, g / 255.0, b / 255.0], dtype=np.float32)

@@ -7,7 +7,14 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { fileURLToPath } = require('url');
 const forge = require('../src/index');
+
+const FRAMEWORK = path.resolve(__dirname, '..');
+const FLAGS = ['traceback']; // options without a value
+
+/** Wrong command line: exits with 2 and needs no traceback. */
+class UsageError extends Error {}
 
 function parseArgs(argv) {
   const opts = { _: [] };
@@ -16,11 +23,53 @@ function parseArgs(argv) {
     if (a === '--') { opts.rest = argv.slice(i + 1); break; }
     if (a.startsWith('--')) {
       const key = a.slice(2);
-      const next = argv[i + 1];
+      const next = FLAGS.includes(key) ? null : argv[i + 1];
       if (next != null && !next.startsWith('--')) { opts[key] = next; i++; } else opts[key] = true;
     } else opts._.push(a);
   }
   return opts;
+}
+
+function valueOf(opts, key) {
+  if (opts[key] === true) throw new UsageError('--' + key + ' needs a value');
+  return opts[key];
+}
+
+function countOf(opts, key) {
+  const value = valueOf(opts, key);
+  if (value !== undefined && !(Number.isInteger(Number(value)) && Number(value) > 0)) throw new UsageError('--' + key + ' must be a positive integer, got ' + value);
+  return value === undefined ? undefined : Number(value);
+}
+
+const shortPath = (file) => { const rel = path.relative(process.cwd(), file); return rel.startsWith('..') ? file : rel; };
+
+/** 'file:line' of the asset script (or of a module it loads) where the error happened, or null. */
+function errorLocation(e) {
+  for (const line of String(e.stack).split('\n')) {
+    // "    at fn (/a/b.js:1:2)" or "    at /a/b.js:1:2"; a syntax error starts with "/a/b.js:1"
+    let place = line;
+    if (/^\s+at /.test(line)) {
+      place = line.trim().slice(3).replace(/^async /, '');
+      if (place.endsWith(')')) place = place.slice(place.indexOf(' (') + 2, -1);
+      place = place.replace(/:\d+$/, '');
+    }
+    const m = /^(.+):(\d+)$/.exec(place);
+    if (!m) continue;
+    const file = m[1].startsWith('file:') ? fileURLToPath(m[1]) : m[1];
+    const inFramework = ['src', 'bin'].some((dir) => file.startsWith(path.join(FRAMEWORK, dir) + path.sep));
+    if (path.isAbsolute(file) && !inFramework && !file.split(path.sep).includes('node_modules')) return shortPath(file) + ':' + m[2];
+  }
+  return null;
+}
+
+function fail(e, opts) {
+  if (opts.traceback) { console.error(e); process.exit(1); }
+  if (e instanceof UsageError) { console.error('ERROR: ' + e.message); process.exit(2); }
+  const isError = e instanceof Error;
+  const text = isError ? (e.name === 'Error' ? '' : e.name + ': ') + String(e.message).split('\n')[0] : String(e);
+  const location = isError ? errorLocation(e) : null;
+  console.error('ERROR: ' + text + (location ? '\n  at ' + location : '') + '\nAdd --traceback to see the full error.');
+  process.exit(1);
 }
 
 function usage() {
@@ -32,6 +81,8 @@ function usage() {
     '  node bin/asset-forge-2d.js sheet <dir> --out <sheet.png>     Pack PNGs in <dir> into a labelled contact sheet',
     '  node bin/asset-forge-2d.js lab                               Show the Parameter Lab path',
     '  node bin/asset-forge-2d.js presets                           List generators and presets',
+    '',
+    'Add --traceback to see the full error when a command fails.',
   ].join('\n'));
 }
 
@@ -40,7 +91,7 @@ async function build(opts) {
   if (!script) { usage(); process.exit(2); }
   const abs = path.resolve(script);
   if (!fs.existsSync(abs)) { console.error('Script not found: ' + abs); process.exit(2); }
-  const outDir = path.resolve(opts.out || path.join(path.dirname(abs), 'out'));
+  const outDir = path.resolve(valueOf(opts, 'out') || path.join(path.dirname(abs), 'out'));
   fs.mkdirSync(outDir, { recursive: true });
   const written = [];
   const ctx = {
@@ -79,17 +130,14 @@ async function build(opts) {
 function sheet(opts) {
   const dir = opts._[1];
   if (!dir) { usage(); process.exit(2); }
-  const out = path.resolve(opts.out || path.join(dir, 'sheet.png'));
-  const r = forge.sheet.sheetFromDir(path.resolve(dir), out, {
-    columns: opts.columns ? parseInt(opts.columns, 10) : undefined,
-    cell: opts.cell ? parseInt(opts.cell, 10) : undefined,
-    title: typeof opts.title === 'string' ? opts.title : undefined,
-  });
+  const out = path.resolve(valueOf(opts, 'out') || path.join(dir, 'sheet.png'));
+  const layout = { columns: countOf(opts, 'columns'), cell: countOf(opts, 'cell'), title: valueOf(opts, 'title') };
+  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new UsageError('Folder not found: ' + path.resolve(dir));
+  const r = forge.sheet.sheetFromDir(path.resolve(dir), out, layout);
   console.log('wrote ' + path.relative(process.cwd(), out) + ' (' + r.count + ' images, ' + r.sheet.width + 'x' + r.sheet.height + ')');
 }
 
-async function main() {
-  const opts = parseArgs(process.argv.slice(2));
+async function main(opts) {
   const cmd = opts._[0];
   if (cmd === 'build') return build(opts);
   if (cmd === 'sheet') return sheet(opts);
@@ -109,4 +157,6 @@ async function main() {
   if (cmd && cmd !== 'help' && cmd !== '--help') process.exit(2);
 }
 
-main().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
+Error.stackTraceLimit = 50; // the line of the asset script may be below many calls of the framework
+const options = parseArgs(process.argv.slice(2));
+main(options).catch((e) => fail(e, options));
