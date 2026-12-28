@@ -43,6 +43,7 @@ More examples: [stone pillar](asset-forge-3d/out/dungeon_stone_pillar_turnaround
 |---|---|---|
 | Dungeon orchestral | Cello, strings, choir, harp, flute, French horn, timpani, contrabass. D minor, 72 BPM | [dungeon_orchestral.ogg](music-forge/out/dungeon_orchestral.ogg) |
 | Tavern acoustic | Nylon guitar, flute, harp, strings, acoustic bass, tambourine. G major, 3/4, 108 BPM | [tavern_acoustic.ogg](music-forge/out/tavern_acoustic.ogg) |
+| Crowns of Twilight | Harp, flute, English horn, French horns, solo violin, strings, choir, timpani. Melancholic fantasy with a full orchestral climax. D minor, 70 BPM | [crowns_of_twilight.ogg](music-forge/out/crowns_of_twilight.ogg) |
 | Battle theme | Older chiptune/synth reference | [battle_theme.ogg](music-forge/out/battle_theme.ogg) |
 
 GitHub does not play `.ogg` inline in the README; open the file or download it to listen.
