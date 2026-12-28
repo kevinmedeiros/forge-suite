@@ -298,3 +298,60 @@ test('lab row slider changes stone presets', () => {
 test('fromPreset rejects unknown presets', () => {
   assert.throws(() => forge.fromPreset({ preset: 'lava' }), /Unknown preset: lava/);
 });
+
+test('bitmap font draws every keyboard character and accented letters', () => {
+  const draw = (text) => { const c = new forge.Canvas(140, 20); forge.font.drawText(c, text, 4, 6); return bytes(c); };
+  assert.ok(draw('\u4e16').equals(draw('?')), 'characters without a glyph still show "?"');
+
+  const seen = new Map();
+  const ascii = Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).filter((ch) => !/[a-z]/.test(ch));
+  for (const ch of [...ascii, ...'\u00c1\u00c0\u00c2\u00c3\u00c4\u00c9\u00c8\u00ca\u00cb\u00cd\u00cc\u00ce\u00cf\u00d3\u00d2\u00d4\u00d5\u00d6\u00da\u00d9\u00db\u00dc\u00c7\u00d1']) {
+    const key = draw(ch).toString('base64');
+    assert.ok(!seen.has(key), ch + ' looks the same as ' + seen.get(key));
+    seen.set(key, ch);
+  }
+  for (const [ch, glyph] of Object.entries(forge.font.GLYPHS)) {
+    assert.deepEqual(glyph.map((row) => row.length), [5, 5, 5, 5, 5, 5, 5], 'glyph size of ' + ch);
+    assert.ok(glyph.every((row) => /^[#.]+$/.test(row)), 'glyph pixels of ' + ch);
+  }
+  assert.ok(draw('po\u00e7\u00e3o').equals(draw('PO\u00c7\u00c3O')), 'lowercase');
+  assert.ok(draw('Poc\u0327a\u0303o').equals(draw('PO\u00c7\u00c3O')), 'decomposed accents');
+  assert.ok(draw('\u0160ANSA').equals(draw('SANSA')), 'an unknown accent keeps the letter');
+  assert.ok(draw('\u201cOK\u201d').equals(draw('"OK"')), 'curly quotes');
+});
+
+test('accents do not move the letters and measureText tells the space they need', () => {
+  const { drawText, measureText } = forge.font;
+  assert.deepEqual(measureText('POCAO', 2), { w: 58, h: 14, above: 0, below: 0 });
+  assert.deepEqual(measureText('Po\u00e7\u00e3o', 2), { w: 58, h: 14, above: 6, below: 4 });
+  for (const text of ['', 'Po\u00e7\u00e3o', 'Poc\u0327a\u0303o', 'Stra\u00dfe', '\u{1F5E1} Espada', 'Ni\u0301vel']) {
+    const c = new forge.Canvas(120, 30);
+    const m = drawText(c, text, 10, 10, { scale: 1 });
+    assert.deepEqual(measureText(text, 1), m, text);
+    const rows = [], cols = [];
+    for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (c.data[(y * c.width + x) * 4 + 3]) { rows.push(y); cols.push(x); }
+    if (!text) { assert.equal(rows.length, 0); continue; }
+    assert.deepEqual([Math.min(...rows), Math.max(...rows)], [10 - m.above, 10 + m.h + m.below - 1], text + ' height');
+    assert.ok(Math.min(...cols) >= 10 && Math.max(...cols) < 10 + m.w, text + ' width');
+  }
+  const plain = new forge.Canvas(60, 30), accented = new forge.Canvas(60, 30);
+  drawText(plain, 'POCAO', 5, 10); drawText(accented, 'PO\u00c7\u00c3O', 5, 10);
+  const box = (c) => Buffer.from(c.data.buffer, c.data.byteOffset + 10 * 60 * 4, 7 * 60 * 4);
+  assert.ok(box(plain).equals(box(accented)), 'letters stay in place');
+});
+
+test('bar labels keep their accents inside the bar', (t) => {
+  const calls = [];
+  const original = forge.font.drawText;
+  t.after(() => { forge.font.drawText = original; });
+  forge.font.drawText = (canvas, text, x, y, opts) => { calls.push({ text, y, scale: opts.scale }); return original(canvas, text, x, y, opts); };
+  for (let h = 12; h <= 60; h++) {
+    calls.length = 0;
+    for (const label of ['POCAO', 'Po\u00e7\u00e3o', 'Sa\u00fade', 'For\u00e7a']) forge.ui.bar(260, h, { label });
+    assert.equal(calls.length, 4, 'every label is drawn, height ' + h);
+    for (const { text, y, scale } of calls) {
+      const m = forge.font.measureText(text, scale);
+      assert.ok(y - m.above >= 0 && y + m.h + m.below <= h, `${text} is cut off in a bar of height ${h}`);
+    }
+  }
+});
