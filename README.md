@@ -212,7 +212,7 @@ Example prompts:
 - *"Use Asset Forge 3D to model a medieval stone pillar, export the .glb and show me the turnaround sheet before making variants."*
 - *"Use Asset Forge 2D to generate a parchment 9-slice UI kit and potion icons as PNG."*
 
-The skills refer to the `music-forge/`, `asset-forge-3d/` and `asset-forge-2d/` folders of this repository. If your game lives in another folder, tell the agent where you cloned `forge-suite`. Working inside the cloned repository also works without installing anything: Claude Code reads [`CLAUDE.md`](CLAUDE.md) and Codex reads [`AGENTS.md`](AGENTS.md).
+The installer writes the location of this repository into each installed skill, so the agent also finds the frameworks when it is opened in your game's folder. If you move `forge-suite`, run the installer again. Working inside the cloned repository also works without installing anything: Claude Code reads [`CLAUDE.md`](CLAUDE.md) and Codex reads [`AGENTS.md`](AGENTS.md).
 
 A few workflow rules the skills enforce:
 
