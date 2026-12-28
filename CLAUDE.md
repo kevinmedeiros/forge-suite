@@ -20,6 +20,7 @@ Guias extras do 3D: `.claude/skills/asset-forge-3d/skills/*.md`.
 4. **Famílias de assets:** aprove um asset base antes de criar variações copiando e alterando o script base.
 5. Não use geradores de IA (imagem/áudio/3D) a menos que o usuário peça.
 6. Direção de arte do projeto fica em `SPEC.md` / `.md` versionado; leia antes de criar assets.
+7. **Editar uma skill:** altere só a fonte, `<framework>/SKILL.md` e `<framework>/skills/`, e rode `python scripts/sync_skills.py` na raiz. As pastas `.claude/skills`, `.agents/skills` e `.codex/skills` são geradas; não edite nelas.
 
 ## Comandos
 
@@ -43,6 +44,7 @@ No Windows use `python`; no macOS/Linux pode ser `python3`.
 
 ## Testes
 
+- raiz (scripts do repositório): `python -m pytest -q tests`
 - `music-forge`: `python -m pytest -q`
 - `asset-forge-3d`: `python -m pytest -q`
 - `asset-forge-2d`: `npm test`
