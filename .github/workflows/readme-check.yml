@@ -1,0 +1,55 @@
+name: README check (temporary)
+on:
+  push:
+    branches: ["claude/ci-check-1798481810"]
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: winget package IDs
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          foreach ($id in 'Git.Git','Python.Python.3.13','OpenJS.NodeJS.LTS') { winget show --id $id -e --accept-source-agreements --disable-interactivity | Select-String -Pattern 'Found|Version|No package' }
+          winget search fluidsynth --accept-source-agreements --disable-interactivity
+      - name: Extract the README block
+        shell: bash
+        run: |
+          python - <<'PY'
+          import re
+          s = open('README.md', encoding='utf-8').read()
+          b = re.findall(r'```powershell\n(.*?)```', s[s.index('### Windows'):], re.S)[1]
+          b = b.replace('git clone https://github.com/kevinmedeiros/forge-suite.git\ncd forge-suite\n', '')
+          assert 'git clone' not in b
+          open('block.ps1', 'w', encoding='utf-8').write("`$ErrorActionPreference = 'Stop'\n".replace('`', '') + b + '\nGet-Command python | Select-Object -ExpandProperty Source\n')
+          PY
+          cat block.ps1
+      - name: Run it in Windows PowerShell 5.1
+        shell: cmd
+        run: powershell -NoProfile -NonInteractive -ExecutionPolicy Restricted -Command "$PSVersionTable.PSVersion.ToString(); Get-Content block.ps1 -Raw | Invoke-Expression"
+      - name: Render without anything on PATH
+        shell: powershell
+        run: |
+          cd music-forge
+          ..\.venv\Scripts\python.exe -m music_forge setup-soundfont --check
+          ..\.venv\Scripts\python.exe -m music_forge render songs/tavern_acoustic.json -o out/t.wav --ogg
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and run the README block
+        run: |
+          python3 - <<'PY'
+          import re
+          s = open('README.md', encoding='utf-8').read()
+          b = re.findall(r'```bash\n(.*?)```', s[s.index('### macOS'):], re.S)[0]
+          b = b.replace('git clone https://github.com/kevinmedeiros/forge-suite.git\ncd forge-suite\n', '')
+          assert 'git clone' not in b
+          open('block.sh', 'w').write('set -ex\n' + b + '\nwhich python; python --version; node --version\ncd music-forge\npython -m music_forge setup-soundfont --check\npython -m music_forge render songs/tavern_acoustic.json -o out/t.wav --ogg\n')
+          PY
+          bash block.sh

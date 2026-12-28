@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "claude/ci-check-1798481810"]
   pull_request:
 
 permissions:
@@ -10,45 +10,93 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux, oldest supported versions
+            os: ubuntu-latest
+            python: "3.10"
+            node: "18"
+          - name: Windows
+            os: windows-latest
+            python: "3.13"
+            node: "lts/*"
+          - name: macOS
+            os: macos-latest
+            python: "3.14"
+            node: "lts/*"
+    defaults:
+      run:
+        shell: bash
+    env:
+      SOUNDFONT: music-forge/soundfonts/MuseScore_General.sf2
+      SOUNDFONT_SHA256: ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: ${{ matrix.python }}
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: ${{ matrix.node }}
 
       # Standard library only, so it can fail before the slow steps
       - name: Skill copies are in sync
         run: python scripts/sync_skills.py --check
 
-      - name: Install FluidSynth
-        run: sudo apt-get update && sudo apt-get install -y fluidsynth fluid-soundfont-gm ffmpeg
+      # The installation steps are the ones in the README: keep them the same
+      - name: Install FluidSynth (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fluidsynth
+
+      - name: Install FluidSynth (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $zip = "$env:TEMP\fluidsynth.zip"
+          Invoke-WebRequest https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.4/fluidsynth-v2.6.4-win10-x64-cpp11.zip -OutFile $zip
+          Expand-Archive $zip -DestinationPath $env:LOCALAPPDATA
+
+      - name: Install FluidSynth (macOS)
+        if: runner.os == 'macOS'
+        run: brew install fluid-synth
+
+      - name: Create the virtual environment
+        run: |
+          python -m venv .venv
+          bin=$([ "$RUNNER_OS" = Windows ] && echo Scripts || echo bin)
+          echo "$GITHUB_WORKSPACE/.venv/$bin" >> "$GITHUB_PATH"
 
       - name: Install Python dependencies
-        run: python -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
+        run: python -m pip install -r music-forge/requirements.txt trimesh pillow soundfile pytest
 
+      # One entry serves the three systems
       - name: Cache MuseScore_General SoundFont
+        id: soundfont
         uses: actions/cache@v4
         with:
-          path: music-forge/soundfonts/MuseScore_General.sf2
-          key: musescore-general-sf2-ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3
+          path: ${{ env.SOUNDFONT }}
+          key: musescore-general-sf2-${{ env.SOUNDFONT_SHA256 }}
+          enableCrossOsArchive: true
 
-      # The reference SoundFont is MuseScore_General.sf2. fluid-soundfont-gm installs
-      # FluidR3_GM.sf2, which setup-soundfont would accept, so download MuseScore_General
-      # explicitly when it is not cached, and point the tests at it.
+      # --force: a system package may have brought another SoundFont. The download checks the SHA-256
       - name: Download MuseScore_General SoundFont
+        if: steps.soundfont.outputs.cache-hit != 'true'
         working-directory: music-forge
+        run: python -m music_forge setup-soundfont --force
+
+      - name: Music Forge is ready with the reference SoundFont
         run: |
-          if [ ! -f soundfonts/MuseScore_General.sf2 ]; then
-            python -m music_forge setup-soundfont --force
-          fi
-          echo "ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3  soundfonts/MuseScore_General.sf2" | sha256sum -c -
-          echo "MUSIC_FORGE_SOUNDFONT=$GITHUB_WORKSPACE/music-forge/soundfonts/MuseScore_General.sf2" >> "$GITHUB_ENV"
+          python -c "import hashlib, os; assert hashlib.sha256(open(os.environ['SOUNDFONT'], 'rb').read()).hexdigest() == os.environ['SOUNDFONT_SHA256']"
+          cd music-forge
+          python -m music_forge setup-soundfont --check | tee check.txt
+          grep -q "soundfont: OK (.*MuseScore_General.sf2)" check.txt
 
       - name: Repository script tests
         run: python -m pytest -q -rs tests
