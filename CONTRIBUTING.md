@@ -17,7 +17,7 @@ python -m pytest -q tests                     # 9 tests (repository scripts)
 (cd asset-forge-2d && npm test)               # 23 tests
 ```
 
-The same suites run in GitHub Actions on every push to `main` and on every pull request. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use the one from `setup-soundfont --force` rather than another GM bank when checking results.
+The same suites run in GitHub Actions on Linux, Windows and macOS, on every push to `main` and on every pull request. The Linux job uses the oldest supported Python and Node.js. The workflow installs everything with the same steps as the README, so change both together. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use the one from `setup-soundfont --force` rather than another GM bank when checking results.
 
 ## Code style
 

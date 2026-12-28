@@ -245,7 +245,7 @@ def build_midi(tracks, bpm: float, spb: float, tail_s: float, ppq: int = 960) ->
     return out
 
 
-# FluidSynth reports these on stderr but still exits 0, playing another SoundFont or silence.
+# FluidSynth reports these on stderr. Older versions still exit 0, playing another SoundFont or silence.
 _SOUNDFONT_LOAD_FAILED = re.compile(r"failed to load (the )?soundfont|not a soundfont", re.IGNORECASE)
 _REINSTALL_HINT = "Run 'python3 -m music_forge setup-soundfont --force' to download the reference SoundFont."
 
@@ -265,18 +265,17 @@ def run_fluidsynth(sf_path: Path, midi_bytes: bytes, sr: int, tail_marker: str =
         mid = Path(td) / "song.mid"
         wav = Path(td) / "song.wav"
         mid.write_bytes(midi_bytes)
-        cmd = [exe, "-ni", "-q", "-g", "1.0", "-r", str(sr), "-R", "0", "-C", "0",
-               "-O", "float", "-F", str(wav), str(sf_path), str(mid)]
-        proc = subprocess.run(cmd, capture_output=True, text=True)
-        if proc.returncode != 0 or not wav.exists():
-            # older builds may not support float output
-            cmd[cmd.index("float")] = "s16"
-            proc = subprocess.run(cmd, capture_output=True, text=True)
-            if proc.returncode != 0 or not wav.exists():
-                raise MusicError(f"fluidsynth failed: {proc.stderr.strip() or proc.stdout.strip()}")
-        if _SOUNDFONT_LOAD_FAILED.search(proc.stderr + proc.stdout):
-            raise MusicError(f"fluidsynth could not load the SoundFont {sf_path}; the file may be corrupt. "
-                             f"{_REINSTALL_HINT}")
+        for sample_format in ("float", "s16"):  # older builds may not support float output
+            proc = subprocess.run([exe, "-ni", "-q", "-g", "1.0", "-r", str(sr), "-R", "0", "-C", "0",
+                                   "-O", sample_format, "-F", str(wav), str(sf_path), str(mid)],
+                                  capture_output=True, text=True)
+            if _SOUNDFONT_LOAD_FAILED.search(proc.stderr + proc.stdout):
+                raise MusicError(f"fluidsynth could not load the SoundFont {sf_path}; the file may be corrupt. "
+                                 f"{_REINSTALL_HINT}")
+            if proc.returncode == 0 and wav.exists():
+                break
+        else:
+            raise MusicError(f"fluidsynth failed: {proc.stderr.strip() or proc.stdout.strip()}")
         data, wsr = read_wav_stereo(wav)
     if wsr != sr:
         raise MusicError(f"fluidsynth returned sample rate {wsr}, expected {sr}")
