@@ -1,9 +1,10 @@
 // Asset Forge 2D - UI generator: 9-slice panels, buttons (normal/hover/pressed/disabled), bars, slots.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../core'), require('../noise'), require('../canvas'), require('../font'));
+  else { root.AF2D = root.AF2D || {}; root.AF2D.ui = factory(root.AF2D.core, root.AF2D.noise, root.AF2D.canvas, root.AF2D.font); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (core, noise, canvasMod, font) {
 'use strict';
-const core = require('../core');
-const noise = require('../noise');
-const { Canvas, sdRoundRect } = require('../canvas');
-const font = require('../font');
+const { Canvas, sdRoundRect } = canvasMod;
 const { parseColor, shade, mix, clamp, hashSeed } = core;
 
 /**
@@ -347,4 +348,5 @@ function desaturate(c, amount, brightness) {
   return c;
 }
 
-module.exports = { THEMES, themeOf, panelSource, panel, button, buttonStates, bar, slot, tint, desaturate, BAR_FILLS, drawText: font.drawText, measureText: font.measureText };
+return { THEMES, themeOf, panelSource, panel, button, buttonStates, bar, slot, tint, desaturate, BAR_FILLS, drawText: font.drawText, measureText: font.measureText };
+});

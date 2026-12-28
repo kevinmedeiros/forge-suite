@@ -19,7 +19,7 @@ Não desenhe a interface proceduralmente dentro da engine (por exemplo, com _dra
 3. Gere: node <caminho>/asset-forge-2d/bin/asset-forge-2d.js build projects/<familia>/generate_<asset>.js --out <saida>
 4. Revise visualmente o PNG (abra a imagem). Para vários assets, monte uma folha: node bin/asset-forge-2d.js sheet <saida> --out <saida>/sheet.png
 5. Aprove primeiro **um asset base** da família; variações são cópias modificadas desse script (trocar cor, seed, forma) para manter coesão.
-6. Para ajuste fino de textura, use o laboratório lab/index.html: o usuário mexe nos parâmetros e exporta o **JSON do preset**, que entra direto em forge.tileable.tileable(preset) ou forge.noise.paper(preset).
+6. Para ajuste fino de textura, use o laboratório lab/index.html: o usuário mexe nos parâmetros e exporta o **JSON do preset**, que gera a mesma imagem no Node com forge.fromPreset(preset).
 7. Importe os PNGs na engine. Pixel art: filtro **Nearest**; UI detalhada: filtro Linear/mipmaps conforme a engine.
 
 ## Receitas rápidas

@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const vm = require('vm');
 const { spawnSync } = require('child_process');
 const forge = require('../src/index');
 
@@ -167,6 +168,18 @@ test('CLI build runs demo scripts and sheet packs a contact sheet', () => {
   assert.equal(h.colorType, 6);
 });
 
+test('CLI build runs the whole demo through build_all.js, like npm run demo', () => {
+  const viaCli = tmpdir(), viaDemo = tmpdir();
+  const script = path.join(ROOT, 'projects', 'rpg_demo', 'build_all.js');
+  const r = spawnSync(process.execPath, [CLI, 'build', script, '--out', viaCli], { cwd: tmpdir(), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+  const d = spawnSync(process.execPath, [script, viaDemo], { encoding: 'utf8' }); // npm run demo
+  assert.equal(d.status, 0, d.stderr);
+  for (const f of ['ui/panel_parchment.png', 'icons/potion_health.png', 'tiles/wood_planks.png', 'particles/slash.png', 'sprites/hero.png', 'showcase.png']) {
+    assert.ok(fs.readFileSync(path.join(viaCli, f)).equals(fs.readFileSync(path.join(viaDemo, f))), f);
+  }
+});
+
 test('CLI build is reproducible byte-for-byte', () => {
   const d1 = tmpdir(), d2 = tmpdir();
   const script = path.join(ROOT, 'projects', 'rpg_demo', 'generate_wood_tile.js');
@@ -181,4 +194,56 @@ test('lab shares the library sources and exposes parameter export', () => {
   const html = fs.readFileSync(path.join(ROOT, 'lab', 'index.html'), 'utf8');
   for (const s of ['../src/core.js', '../src/canvas.js', '../src/noise.js', 'exportPng', 'exportJson']) assert.ok(html.includes(s), 'lab missing ' + s);
   assert.ok(!html.includes('<\\/script>'));
+});
+
+/** Run the lab page's own scripts against a minimal fake DOM. Returns { lab, set(controls) }. */
+function openLab() {
+  const file = path.join(ROOT, 'lab', 'index.html');
+  const html = fs.readFileSync(file, 'utf8');
+  const els = {};
+  const element = (id) => els[id] || (els[id] = {
+    value: '', style: {}, checked: true, addEventListener() {}, appendChild() {},
+    getContext: () => ({ createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }),
+  });
+  for (const m of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bvalue="([^"]*)"/g)) element(m[1]).value = m[2];
+  for (const m of html.matchAll(/<select id="(\w+)">\s*<option(?: value="([^"]*)")?>([^<]*)/g)) element(m[1]).value = m[2] || m[3];
+  const sandbox = { document: { getElementById: element, createElement: () => element('new'), querySelectorAll: () => [] } };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  for (const m of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
+    vm.runInContext(m[1] ? fs.readFileSync(path.resolve(path.dirname(file), m[1]), 'utf8') : m[2], sandbox, { filename: m[1] || 'lab/index.html' });
+  }
+  return { lab: sandbox.AF2DLab, set(controls) { for (const k of Object.keys(controls)) element(k).value = String(controls[k]); } };
+}
+
+test('JSON exported by the lab renders the same pixels in Node', () => {
+  const { lab, set } = openLab();
+  const html = fs.readFileSync(path.join(ROOT, 'lab', 'index.html'), 'utf8');
+  const presets = [...html.match(/<select id="preset">([\s\S]*?)<\/select>/)[1].matchAll(/value="(\w+)"/g)].map((m) => m[1]);
+  assert.equal(presets.length, 11);
+  for (const preset of presets) for (const plank_count of [1, 4, 7]) for (const mode of ['smooth', 'pixel']) {
+    set({ preset, plank_count, mode, resolution: 64, seed: 5, ramp_intensity: 1.3, noise_density: 1.4, theme: 'stone' });
+    const inLab = lab.generate(lab.params());
+    const json = JSON.parse(JSON.stringify(lab.params()));
+    const inNode = forge.fromPreset(json);
+    const where = [preset, plank_count, mode].join(' ');
+    assert.deepEqual([inLab.width, inLab.height], [inNode.width, inNode.height], where);
+    assert.ok(bytes(inLab).equals(bytes(inNode)), where + ' differs');
+    // tile presets keep working with the generator the docs always pointed to
+    if (forge.tileable.PRESETS[preset]) assert.ok(bytes(inLab).equals(bytes(forge.tileable.tileable(json))), where + ' differs (tileable)');
+  }
+});
+
+test('lab row slider changes stone presets', () => {
+  const { lab, set } = openLab();
+  for (const preset of ['dungeon_stone', 'brick', 'cobble']) {
+    set({ preset, plank_count: 4, resolution: 64 });
+    const four = forge.fromPreset(lab.params());
+    set({ plank_count: 8 });
+    assert.ok(!bytes(four).equals(bytes(forge.fromPreset(lab.params()))), preset);
+  }
+});
+
+test('fromPreset rejects unknown presets', () => {
+  assert.throws(() => forge.fromPreset({ preset: 'lava' }), /Unknown preset: lava/);
 });
