@@ -12,6 +12,7 @@ const ui = require('./generators/ui');
 const icons = require('./generators/icons');
 const particles = require('./generators/particles');
 const tileable = require('./generators/tileable');
+const { fromPreset } = require('./preset');
 const sheet = require('./sheet');
 
 /** Create a canvas. opts: { mode: 'smooth'|'pixel', seed, background } */
@@ -50,5 +51,6 @@ module.exports = {
   icons,
   particles,
   tileable,
+  fromPreset,
   sheet,
 };

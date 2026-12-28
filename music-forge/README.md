@@ -16,7 +16,7 @@ pip install soundfile          # opcional: exportação OGG (ou use o ffmpeg)
 python3 -m music_forge setup-soundfont
 ```
 
-`setup-soundfont` (ou `python3 scripts/setup_soundfonts.py`) confere se o FluidSynth existe, procura um SoundFont e, se não achar, baixa o `MuseScore_General.sf2` (~216 MB, MIT) para `soundfonts/` e verifica o SHA-256. Funciona no Windows, macOS e Linux. Use `--check` para só ver o status.
+`setup-soundfont` (ou `python3 scripts/setup_soundfonts.py`) confere se o FluidSynth existe, procura um SoundFont e, se não achar, baixa o `MuseScore_General.sf2` (~216 MB, MIT) para `soundfonts/` e verifica o SHA-256 (se não bater, o arquivo é descartado e o comando falha). Funciona no Windows, macOS e Linux. Use `--check` para só ver o status.
 
 Instalar o FluidSynth:
 

@@ -38,7 +38,7 @@
 <body>
 <header>
   <h1>ASSET FORGE 2D · PARAMETER LAB</h1>
-  <span>Mesma matemática de ruído, rampas e paletas do gerador Node (src/core.js, src/canvas.js, src/noise.js)</span>
+  <span>Mesmo código do gerador Node: o JSON exportado gera os mesmos pixels com forge.fromPreset(preset)</span>
 </header>
 <main>
   <section class="controls">
@@ -83,7 +83,7 @@
       <button id="exportJson">Exportar preset JSON</button>
       <button class="secondary" id="copyJson">Copiar JSON</button>
     </div>
-    <p class="hint">O JSON exportado pode ser colado direto num script: <code>forge.tileable.tileable(preset)</code> ou <code>forge.noise.paper(preset)</code>.</p>
+    <p class="hint">O JSON exportado pode ser colado direto num script: <code>forge.fromPreset(preset)</code>.</p>
   </section>
 
   <section class="stage">
@@ -98,10 +98,14 @@
 <script src="../src/core.js"></script>
 <script src="../src/canvas.js"></script>
 <script src="../src/noise.js"></script>
+<script src="../src/font.js"></script>
+<script src="../src/generators/ui.js"></script>
+<script src="../src/generators/tileable.js"></script>
+<script src="../src/preset.js"></script>
 <script>
 (function () {
   'use strict';
-  const core = AF2D.core, noise = AF2D.noise, Canvas = AF2D.canvas.Canvas;
+  const core = AF2D.core, Canvas = AF2D.canvas.Canvas;
   const PRESET_COLORS = {
     wood: core.PALETTES.wood,
     wood_dark: ['#1a0f08', '#2e1c10', '#452a18', '#5c3a20', '#744a2a', '#8c5c36', '#a47044'],
@@ -137,7 +141,12 @@
     };
     const preset = p.preset;
     if (preset.startsWith('wood')) Object.assign(p, { plank_count: +$('plank_count').value, grain: +$('grain').value, scratches: +$('scratches').value, bevel: +$('bevel').value });
-    if (['dungeon_stone', 'brick', 'cobble'].includes(preset)) Object.assign(p, { rows: +$('plank_count').value, bevel: +$('bevel').value });
+    // one slider drives the whole stone layout, so export every value that depends on it
+    const rows = +$('plank_count').value;
+    if (preset === 'dungeon_stone') Object.assign(p, { rows, cols: Math.max(1, Math.round(rows * 0.75)) });
+    if (preset === 'brick') Object.assign(p, { rows: rows * 2, cols: rows });
+    if (preset === 'cobble') p.cells = Math.round(rows * 1.5);
+    if (['dungeon_stone', 'brick', 'cobble'].includes(preset)) p.bevel = +$('bevel').value;
     if (preset.startsWith('paper')) Object.assign(p, { paper_cut: +$('paper_cut').value, cut_style: $('cut_style').value, variant: preset === 'paper_dark' ? 'dark' : 'light' });
     if (preset === 'panel' || preset === 'button') p.theme = $('theme').value;
     if (PRESET_COLORS[preset]) p.colors = colors.slice();
@@ -145,49 +154,8 @@
     return p;
   }
 
-  // Same dispatch as src/generators/tileable.js (kept in sync; browser has no require()).
-  function generate(p) {
-    const preset = p.preset;
-    let c;
-    if (preset === 'wood' || preset === 'wood_dark') c = noise.woodPlanks(Object.assign({ segments: 2 }, p));
-    else if (preset === 'dungeon_stone') c = noise.stoneTiles(Object.assign({ style: 'dungeon', cols: Math.max(1, Math.round(p.rows * 0.75)) }, p));
-    else if (preset === 'brick') c = noise.stoneTiles(Object.assign({}, p, { style: 'brick', rows: p.rows * 2, cols: p.rows }));
-    else if (preset === 'cobble') c = noise.stoneTiles(Object.assign({ style: 'cobble', cells: Math.round(p.rows * 1.5) }, p));
-    else if (preset === 'grass' || preset === 'dirt') c = noise.ground(Object.assign({ kind: preset }, p));
-    else if (preset === 'paper' || preset === 'paper_dark') c = noise.paper(p);
-    else if (preset === 'panel' || preset === 'button') return uiPreview(p);
-    if (p.mode === 'pixel' && p.colors && !preset.startsWith('paper')) {
-      const ramp = new core.Ramp(p.colors, { intensity: p.ramp_intensity });
-      c.quantize(ramp.toArray(p.pixel_colors || 6), { dither: p.dither == null ? 0.3 : p.dither, binaryAlpha: true });
-    }
-    return c;
-  }
-
-  // Minimal UI preview using the same primitives (panels/buttons are generated in Node by src/generators/ui.js).
-  function uiPreview(p) {
-    const S = p.resolution;
-    const c = new Canvas(S, p.preset === 'button' ? Math.round(S / 3) : S, { mode: p.mode, seed: p.seed });
-    const themes = {
-      parchment: { frame: ['#2a1a10', '#6e4526', '#b07a45'], fill: ['#b08a52', '#e2c592', '#f0dcb0'], border: '#1e120a' },
-      dark: { frame: ['#1a1b20', '#474b55', '#8a909c'], fill: ['#14151a', '#262932', '#3a3f4a'], border: '#0b0b0e' },
-      stone: { frame: ['#1e1f24', '#4c5058', '#838993'], fill: ['#23252b', '#3b3f48', '#545a64'], border: '#101115' },
-      forest: { frame: ['#1f2414', '#4a5a2a', '#7f914c'], fill: ['#2b3320', '#465434', '#627448'], border: '#12160b' },
-    };
-    const t = themes[p.theme || 'parchment'];
-    const W = c.width, H = c.height, b = Math.max(3, Math.round(Math.min(W, H) * 0.12));
-    c.roundedRect(0, 0, W, H, b * 0.5, t.border);
-    const wood = noise.woodPlanks({ seed: p.seed, resolution: [W, H], plank_count: 3, segments: 1, colors: t.frame, knots: 0 });
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const e = Math.min(x, y, W - 1 - x, H - 1 - y);
-      if (e >= 1 && e < b) c.setPixel(x, y, wood.getPixel(x, y));
-    }
-    const fill = new core.Ramp(t.fill, { intensity: p.ramp_intensity });
-    for (let y = b; y < H - b; y++) for (let x = b; x < W - b; x++) {
-      const n = noise.fbm(x / W * 4 * p.noise_density, y / H * 4 * p.noise_density, p.seed, { octaves: 3 });
-      c.setPixel(x, y, fill.sample(0.55 + (n - 0.5) * 0.35));
-    }
-    return c;
-  }
+  // Same function as forge.fromPreset in Node: the exported JSON must hold everything that defines the image.
+  const generate = AF2D.preset.fromPreset;
 
   function toImageData(cnv, c) {
     const ctx = cnv.getContext('2d');

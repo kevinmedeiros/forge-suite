@@ -112,7 +112,7 @@ def build_asset() -> AssetModel:
 - `prism(sides, radius, height)`
 - `extrude_polygon(points_2d, depth, axis)`
 - `lathe(profile_2d, sections)`
-- Group helpers: `.translate()`, `.rotate_deg()`, `.scale_by()`, `.mirror_x()`, `pivot=(x, y, z)`
+- Group helpers: `.translate()`, `.rotate_deg()`, `.scale_by()`, `.mirror_x(name, bone_map=...)` (swaps left/right bones by name), `pivot=(x, y, z)`
 
 ---
 

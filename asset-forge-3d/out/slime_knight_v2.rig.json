@@ -118,9 +118,9 @@
     "pauldron_plate": "arm_left",
     "pauldron_trim": "arm_left",
     "pauldron_spike": "arm_left",
-    "pauldron_plate_mirror": "arm_left",
-    "pauldron_trim_mirror": "arm_left",
-    "pauldron_spike_mirror": "arm_left",
+    "pauldron_plate_mirror": "arm_right",
+    "pauldron_trim_mirror": "arm_right",
+    "pauldron_spike_mirror": "arm_right",
     "cape_cloth": "body",
     "cape_hem_gold": "body"
   }

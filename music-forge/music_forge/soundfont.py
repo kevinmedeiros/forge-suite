@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -126,6 +127,23 @@ def find_default_soundfont(song: dict | None = None, song_dir: Path | None = Non
     return None
 
 
+def soundfont_problem(path: Path) -> str | None:
+    """Why a SoundFont file cannot be used, or None when its header is consistent with its size."""
+    path = Path(path)
+    if not path.is_file():
+        return "it is not a file"
+    size = path.stat().st_size
+    with open(path, "rb") as f:
+        head = f.read(12)
+    # SF2/SF3 are RIFF files of type 'sfbk'; some FluidSynth builds also read DLS banks
+    if len(head) < 12 or head[:4] != b"RIFF" or head[8:] not in (b"sfbk", b"DLS "):
+        return "it is not a SoundFont"
+    expected = struct.unpack("<I", head[4:8])[0] + 8
+    if size < expected:
+        return f"it is truncated ({size} of {expected} bytes)"
+    return None
+
+
 def is_real(inst: str) -> bool:
     low = inst.strip().lower()
     return low.startswith("real:") or low.startswith("gm:")
@@ -227,6 +245,11 @@ def build_midi(tracks, bpm: float, spb: float, tail_s: float, ppq: int = 960) ->
     return out
 
 
+# FluidSynth reports these on stderr but still exits 0, playing another SoundFont or silence.
+_SOUNDFONT_LOAD_FAILED = re.compile(r"failed to load (the )?soundfont|not a soundfont", re.IGNORECASE)
+_REINSTALL_HINT = "Run 'python3 -m music_forge setup-soundfont --force' to download the reference SoundFont."
+
+
 def run_fluidsynth(sf_path: Path, midi_bytes: bytes, sr: int, tail_marker: str = "") -> np.ndarray:
     exe = fluidsynth_path()
     if not exe:
@@ -235,6 +258,9 @@ def run_fluidsynth(sf_path: Path, midi_bytes: bytes, sr: int, tail_marker: str =
             "Run 'python3 -m music_forge setup-soundfont' to see install instructions for your OS.")
     if not Path(sf_path).exists():
         raise MusicError(f"SoundFont file not found: {sf_path}. Run 'python3 -m music_forge setup-soundfont'.")
+    problem = soundfont_problem(sf_path)
+    if problem:
+        raise MusicError(f"cannot use SoundFont {sf_path}: {problem}. {_REINSTALL_HINT}")
     with tempfile.TemporaryDirectory() as td:
         mid = Path(td) / "song.mid"
         wav = Path(td) / "song.wav"
@@ -248,6 +274,9 @@ def run_fluidsynth(sf_path: Path, midi_bytes: bytes, sr: int, tail_marker: str =
             proc = subprocess.run(cmd, capture_output=True, text=True)
             if proc.returncode != 0 or not wav.exists():
                 raise MusicError(f"fluidsynth failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        if _SOUNDFONT_LOAD_FAILED.search(proc.stderr + proc.stdout):
+            raise MusicError(f"fluidsynth could not load the SoundFont {sf_path}; the file may be corrupt. "
+                             f"{_REINSTALL_HINT}")
         data, wsr = read_wav_stereo(wav)
     if wsr != sr:
         raise MusicError(f"fluidsynth returned sample rate {wsr}, expected {sr}")

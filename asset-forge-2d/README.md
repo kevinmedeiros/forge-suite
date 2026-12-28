@@ -9,7 +9,7 @@ Biblioteca **JavaScript / Node.js** para gerar assets 2D de jogo **por código**
 - **Zero dependências.** Encoder/decoder PNG próprio sobre o zlib do Node. Roda igual em Windows, macOS e Linux, sem compilação nativa. Requer Node >= 18.
 - **Determinístico.** Mesma seed = mesmos pixels = mesmo PNG, em qualquer sistema.
 - **Dois modos de render:** smooth (bordas suavizadas por distância assinada, UI/ícones em alta resolução) e pixel (bordas duras, alpha binário, pixel art nítido).
-- **Mesmos fontes no Node e no navegador:** src/core.js, src/canvas.js e src/noise.js são UMD; o laboratório carrega exatamente esses arquivos (verificado pixel a pixel: diferença 0).
+- **Mesmos fontes no Node e no navegador:** o laboratório carrega os mesmos arquivos de src/ e a mesma função forge.fromPreset (os testes comparam todos os presets pixel a pixel).
 
 ## Início rápido
 
@@ -82,6 +82,7 @@ forge.savePNG(c, 'arquivo.png');  forge.loadPNG('arquivo.png');
 | forge.icons | potion({ size, liquid, shape: 'round'/'flask'/'tall'/'diamond', fill, glow }), sword, shield, gem, key, scroll, icon(nome, opts) |
 | forge.particles | glow, spark, smoke, slash, ring, particle(nome, { size, frames, color, seed }) -> { image, frames, frameSize } (quadros em linha) |
 | forge.tileable | tileable({ preset, seed, resolution, noise_density, plank_count, ramp_intensity, mode }), repeat(tile, nx, ny), seamScore(tile); presets: wood, wood_dark, dungeon_stone, brick, cobble, grass, dirt |
+| forge.fromPreset | fromPreset(preset): gera a imagem de um JSON exportado pelo laboratório (qualquer preset de tile, paper, paper_dark, panel ou button) |
 
 ## Laboratório de parâmetros (lab/index.html)
 
@@ -96,7 +97,7 @@ Abra lab/index.html no navegador (não precisa de servidor nem build). Controles
 
 ~~~js
 const preset = require('./wood.preset.json');
-const img = preset.preset.startsWith('paper') ? forge.noise.paper(preset) : forge.tileable.tileable(preset);
+const img = forge.fromPreset(preset);   // tiles, papel, painel e botão
 ~~~
 
 Fluxo sugerido: você ajusta no laboratório, exporta o JSON e entrega ao agente para produzir os assets finais.
@@ -123,9 +124,10 @@ asset-forge-2d/
   src/canvas.js                Canvas de pixels, primitivas, outline, sombra, 9-slice, dithering (UMD)
   src/noise.js                 Ruídos tileable, madeira, pedra, chão, papel, remapeamento de rampa (UMD)
   src/png.js                   Encoder/decoder PNG RGBA (zlib nativo do Node)
-  src/font.js                  Fonte bitmap 5x7
+  src/font.js                  Fonte bitmap 5x7 (UMD)
+  src/preset.js                forge.fromPreset: JSON do laboratório -> imagem (UMD)
   src/sheet.js                 Folha de contato
-  src/generators/              sprite.js, ui.js, icons.js, particles.js, tileable.js
+  src/generators/              sprite.js, icons.js, particles.js; ui.js e tileable.js (UMD)
   src/index.js                 API pública
   lab/index.html               Laboratório de parâmetros
   projects/rpg_demo/           Demo
@@ -135,7 +137,7 @@ asset-forge-2d/
 
 ## Testes
 
-npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e integridade do laboratório.
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node.
 
 ## Licença
 

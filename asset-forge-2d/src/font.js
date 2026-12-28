@@ -1,4 +1,8 @@
 // Asset Forge 2D - tiny built-in 5x7 bitmap font (original, drawn for this replica) for labels on buttons/panels.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else { root.AF2D = root.AF2D || {}; root.AF2D.font = factory(); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
 'use strict';
 
 const G = {
@@ -95,4 +99,5 @@ function drawText(canvas, text, x, y, opts) {
   return m;
 }
 
-module.exports = { GLYPHS, drawText, measureText };
+return { GLYPHS, drawText, measureText };
+});

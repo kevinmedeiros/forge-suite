@@ -1,7 +1,10 @@
 // Asset Forge 2D - seamless tileable textures (wood planks, dungeon stone, brick, cobble, grass, dirt).
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('../core'), require('../noise'), require('../canvas'));
+  else { root.AF2D = root.AF2D || {}; root.AF2D.tileable = factory(root.AF2D.core, root.AF2D.noise, root.AF2D.canvas); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (core, noise, canvasMod) {
 'use strict';
-const noise = require('../noise');
-const { Canvas } = require('../canvas');
+const { Canvas } = canvasMod;
 
 const PRESETS = {
   wood: { gen: 'wood', plank_count: 4, grain: 0.6, scratches: 0.35 },
@@ -29,14 +32,14 @@ function tileable(opts) {
   if (p.mode === 'pixel' && !p.palette) {
     // pixel-art crisp look: posterize to a limited ramp and apply light ordered dithering
     const colors = p.colors || defaultRamp(preset);
-    const ramp = new (require('../core').Ramp)(colors, { intensity: p.ramp_intensity == null ? 1 : p.ramp_intensity });
+    const ramp = new core.Ramp(colors, { intensity: p.ramp_intensity == null ? 1 : p.ramp_intensity });
     c.quantize(ramp.toArray(p.pixel_colors || 6), { dither: p.dither == null ? 0.3 : p.dither });
   }
   return c;
 }
 
 function defaultRamp(preset) {
-  const P = require('../core').PALETTES;
+  const P = core.PALETTES;
   if (preset.gen === 'wood') return preset.colors || P.wood;
   if (preset.gen === 'stone') return preset.style === 'brick' ? ['#2a1512', '#4a241c', '#6e3528', '#8e4733', '#a85a40', '#c07255', '#d6907a'] : P.stone;
   return preset.kind === 'dirt' ? P.dirt : P.grass;
@@ -81,4 +84,5 @@ function seamScore(tile) {
   };
 }
 
-module.exports = { tileable, repeat, seamScore, PRESETS };
+return { tileable, repeat, seamScore, PRESETS };
+});
