@@ -22,6 +22,10 @@ jobs:
         with:
           node-version: "20"
 
+      # Standard library only, so it can fail before the slow steps
+      - name: Skill copies are in sync
+        run: python scripts/sync_skills.py --check
+
       - name: Install FluidSynth
         run: sudo apt-get update && sudo apt-get install -y fluidsynth fluid-soundfont-gm ffmpeg
 
@@ -45,6 +49,9 @@ jobs:
           fi
           echo "ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3  soundfonts/MuseScore_General.sf2" | sha256sum -c -
           echo "MUSIC_FORGE_SOUNDFONT=$GITHUB_WORKSPACE/music-forge/soundfonts/MuseScore_General.sf2" >> "$GITHUB_ENV"
+
+      - name: Repository script tests
+        run: python -m pytest -q -rs tests
 
       - name: Music Forge tests
         working-directory: music-forge

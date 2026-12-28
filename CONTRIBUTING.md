@@ -33,12 +33,13 @@ Asset Forge 2D has no npm dependencies; Node.js 18+ is enough.
 ## Running the tests
 
 ```bash
+python -m pytest -q tests                     # 9 tests (repository scripts)
 (cd music-forge && python -m pytest -q)       # 69 tests
 (cd asset-forge-3d && python -m pytest -q)    # 22 tests
 (cd asset-forge-2d && npm test)               # 23 tests
 ```
 
-The same three suites run in GitHub Actions on every push to `main` and on every pull request. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use `setup-soundfont` rather than another GM bank when checking results.
+The same suites run in GitHub Actions on every push to `main` and on every pull request. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use `setup-soundfont` rather than another GM bank when checking results.
 
 ## Code style
 
@@ -46,13 +47,13 @@ The same three suites run in GitHub Actions on every push to `main` and on every
 - Prefer small, readable functions and the standard library. Asset Forge 2D must stay **zero-dependency**.
 - Do not commit large binaries: SoundFonts (`.sf2`/`.sf3`) and rendered `.wav` files are git-ignored. Small preview `.ogg`, `.png` and `.glb` outputs are fine.
 - Never commit secrets, personal paths or private project data.
-- Skills are duplicated for discovery (`.claude/skills/`, `.agents/skills/`, `.codex/skills/` at the root and inside each framework, plus each framework's `SKILL.md`). If you edit a skill, update **every copy** so they stay identical.
+- Skills are duplicated for discovery (`.claude/skills/`, `.agents/skills/`, `.codex/skills/` at the root and inside each framework, plus each framework's `SKILL.md`). Edit only the source, `<framework>/SKILL.md` and `<framework>/skills/`, then run `python scripts/sync_skills.py` to update the copies. CI fails if a copy differs.
 
 ## Pull requests
 
 1. Fork the repository and create a branch from `main`.
 2. Make focused changes and add or update tests for behavior changes.
-3. Run all three test suites locally.
+3. Run all the test suites locally.
 4. For visual changes (3D or 2D), include the generated turnaround sheet or PNG in the PR description. For music changes, describe what changed and attach the `.ogg`.
 5. Open the pull request with a clear description of the problem and the solution.
 
