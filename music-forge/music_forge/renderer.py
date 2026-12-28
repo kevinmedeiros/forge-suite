@@ -699,13 +699,21 @@ def ogg_available() -> str | None:
     return None
 
 
+OGG_BLOCK_FRAMES = 65536
+
+
 def write_ogg(path, audio: np.ndarray, sr: int, quality: float = 6.0) -> Path:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     backend = ogg_available()
     if backend == "soundfile":
         import soundfile as sf
-        sf.write(str(p), np.clip(audio, -1, 1), sr, format="OGG", subtype="VORBIS")
+        clipped = np.clip(audio, -1, 1)
+        # In blocks: libsndfile's Vorbis encoder overflows the stack when it gets about a minute at once.
+        with sf.SoundFile(str(p), "w", samplerate=sr, channels=clipped.shape[1], format="OGG",
+                          subtype="VORBIS") as f:
+            for start in range(0, len(clipped), OGG_BLOCK_FRAMES):
+                f.write(clipped[start:start + OGG_BLOCK_FRAMES])
         return p
     if backend == "ffmpeg":
         with tempfile.TemporaryDirectory() as td:

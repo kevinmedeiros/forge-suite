@@ -1,5 +1,8 @@
+import hashlib
+import importlib.util
 import json
 import shutil
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from music_forge import soundfont  # noqa: E402
 from music_forge.renderer import check_song, load_song, render_song, seam_metrics  # noqa: E402
 from music_forge.soundfont import (DRUM_HITS, REAL_INSTRUMENTS, find_default_soundfont,  # noqa: E402
                                    fluidsynth_path)
@@ -161,3 +165,77 @@ def test_setup_soundfont_check():
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "ready for real:* instruments" in r.stdout
+
+
+def riff_soundfont(body: bytes) -> bytes:
+    """A file with a consistent SoundFont header around whatever body is given."""
+    return b"RIFF" + struct.pack("<I", len(body) + 4) + b"sfbk" + body
+
+
+@pytest.mark.parametrize("content, reason", [
+    (b"<html>404 Not Found</html>", "not a SoundFont"),
+    (b"", "not a SoundFont"),
+    (riff_soundfont(b"x" * 4000)[:1000], "truncated"),
+])
+def test_corrupt_soundfont_is_an_error(tmp_path, monkeypatch, content, reason):
+    bad = tmp_path / "bad.sf2"
+    bad.write_bytes(content)
+    monkeypatch.setattr(soundfont, "fluidsynth_path", lambda: "fluidsynth")
+    with pytest.raises(MusicError, match=reason):
+        soundfont.run_fluidsynth(bad, b"", 44100)
+
+
+@pytest.mark.skipif(not fluidsynth_path(), reason="FluidSynth is not installed")
+def test_soundfont_that_fluidsynth_cannot_load_is_an_error(tmp_path):
+    """FluidSynth exits 0 and renders with another SoundFont (or silence) when the requested one fails to load."""
+    bad = tmp_path / "bad.sf2"
+    bad.write_bytes(riff_soundfont(b"junk" * 1000))
+    s = song([{"instrument": "real:piano", "notes": [["C4", 0, 1]]}], soundfont=str(bad))
+    with pytest.raises(MusicError, match="could not load the SoundFont"):
+        render_song(s)
+
+
+def run_setup(monkeypatch, folder, served: bytes, sha256: str, *args) -> int:
+    """Run setup-soundfont against a local file instead of the real download server."""
+    source = folder / "served.bin"
+    source.write_bytes(served)
+    monkeypatch.setattr(soundfont, "LOCAL_SOUNDFONTS_DIR", folder / "soundfonts")
+    monkeypatch.setattr(soundfont, "fluidsynth_path", lambda: "fluidsynth")
+    monkeypatch.setattr(soundfont, "soundfont_search_dirs", lambda: [folder / "soundfonts"])
+    monkeypatch.delenv("MUSIC_FORGE_SOUNDFONT", raising=False)
+    spec = importlib.util.spec_from_file_location("setup_soundfonts", ROOT / "scripts" / "setup_soundfonts.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    script.SOUND_FONT.update(url=source.as_uri(), license_url=source.as_uri(), sha256=sha256)
+    return script.main(list(args))
+
+
+def test_setup_rejects_download_with_wrong_checksum(tmp_path, monkeypatch, capsys):
+    good, other = riff_soundfont(b"good" * 100), riff_soundfont(b"evil" * 100)
+    good_sha = hashlib.sha256(good).hexdigest()
+    installed = tmp_path / "soundfonts" / "MuseScore_General.sf2"
+
+    assert run_setup(monkeypatch, tmp_path, other, good_sha) == 1
+    out = capsys.readouterr().out
+    assert "sha256 mismatch" in out and "ready for real" not in out
+    assert list((tmp_path / "soundfonts").iterdir()) == [], "a rejected download must not stay on disk"
+
+    assert run_setup(monkeypatch, tmp_path, good, good_sha) == 0
+    assert installed.read_bytes() == good
+
+    # a failed --force must not destroy the good file that was already there
+    assert run_setup(monkeypatch, tmp_path, other, good_sha, "--force") == 1
+    assert installed.read_bytes() == good
+
+
+def test_setup_replaces_corrupt_installed_soundfont(tmp_path, monkeypatch, capsys):
+    good = riff_soundfont(b"good" * 100)
+    good_sha = hashlib.sha256(good).hexdigest()
+    installed = tmp_path / "soundfonts" / "MuseScore_General.sf2"
+    installed.parent.mkdir()
+    installed.write_bytes(good[:100])
+
+    assert run_setup(monkeypatch, tmp_path, good, good_sha, "--check") == 1
+    assert "truncated" in capsys.readouterr().out
+    assert run_setup(monkeypatch, tmp_path, good, good_sha) == 0
+    assert installed.read_bytes() == good

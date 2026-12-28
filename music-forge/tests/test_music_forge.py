@@ -194,6 +194,22 @@ def test_ogg_export(tmp_path):
     assert (tmp_path / "b.ogg").exists() and (tmp_path / "b.ogg").stat().st_size > 1000
 
 
+def test_ogg_export_of_long_audio(tmp_path):
+    """Encoding more than about a minute in a single call used to crash the interpreter inside libsndfile."""
+    sf = pytest.importorskip("soundfile")
+    out = tmp_path / "long.ogg"
+    code = ("import sys, numpy as np\n"
+            "from music_forge.renderer import write_ogg\n"
+            "sr = 44100\n"
+            "t = np.arange(90 * sr) / sr\n"
+            "write_ogg(sys.argv[1], np.stack([np.sin(t * 1382), np.sin(t * 2073)], axis=1) * 0.5, sr)\n")
+    # a subprocess, so that a crash fails this test instead of killing the whole run
+    r = subprocess.run([sys.executable, "-c", code, str(out)], cwd=ROOT, capture_output=True, text=True)
+    assert r.returncode == 0, f"exit {r.returncode}: {r.stderr}"
+    info = sf.info(str(out))
+    assert (info.frames, info.samplerate, info.channels) == (90 * 44100, 44100, 2)
+
+
 def test_soundfont_missing_is_clear(tmp_path):
     sf2 = tmp_path / "x.sf2"
     sf2.write_bytes(b"not really a soundfont")
