@@ -9,7 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from music_forge import soundfont  # noqa: E402
+from music_forge import soundfont, synth  # noqa: E402
 from music_forge.renderer import (check_song, load_song, render_song, seam_metrics, write_wav)  # noqa: E402
 from music_forge.samples import read_wav  # noqa: E402
 from music_forge.synth import SYNTH_PRESETS  # noqa: E402
@@ -230,6 +230,25 @@ def test_ogg_export_of_long_audio(tmp_path):
     assert r.returncode == 0, f"exit {r.returncode}: {r.stderr}"
     info = sf.info(str(out))
     assert (info.frames, info.samplerate, info.channels) == (90 * 44100, 44100, 2)
+
+
+@pytest.mark.parametrize("freq", [27.5, 440.0, 3000.0, 19000.0, 21000.0])
+def test_band_limited_waves_match_their_fourier_series(freq):
+    """The oscillators must stay equal to the plain sum of harmonics, with none near or above Nyquist."""
+    sr, n = 44100, 20000
+    t = np.arange(n) / sr
+
+    def series(limit, step, term):
+        return sum((term(k, 2 * np.pi * k * freq * t) for k in range(1, limit, step) if k * freq < sr * 0.45),
+                   np.zeros(n))
+
+    saw = series(80, 1, lambda k, x: np.sin(x + k * 1.3) / k) * 2 / np.pi
+    square = series(120, 1, lambda k, x: 3.2 / (k * np.pi) * np.sin(np.pi * k * 0.3) * np.cos(x + k * 0.7))
+    triangle = series(60, 2, lambda k, x: (-1) ** (k // 2) * np.sin(x) / k ** 2) * 8 / np.pi ** 2
+    np.testing.assert_allclose(synth._saw_bl(freq, n, sr, 1.3), saw, atol=1e-9)
+    np.testing.assert_allclose(synth._square_bl(freq, n, sr, 0.3, 0.7), square, atol=1e-9)
+    np.testing.assert_allclose(synth._triangle_bl(freq, n, sr), triangle, atol=1e-9)
+    assert (freq < sr * 0.45) == bool(np.any(saw))
 
 
 def test_missing_fluidsynth_is_clear(tmp_path, monkeypatch):

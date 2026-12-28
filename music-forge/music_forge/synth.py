@@ -58,38 +58,53 @@ def _t(n: int, sr: int) -> np.ndarray:
     return np.arange(n) / sr
 
 
+def _harmonic_numbers(freq: float, sr: int, limit: int) -> np.ndarray:
+    """1, 2, 3... up to `limit`, without the harmonics close to or above Nyquist, which would alias."""
+    k = np.arange(1, limit + 1)
+    return k[k * freq < sr * 0.45]
+
+
+_BLOCK = 8192  # samples processed at a time, so that the work arrays stay in the CPU cache
+
+
+def _sum_harmonics(phase: np.ndarray, amps: np.ndarray, wave=np.sin) -> np.ndarray:
+    """Sum of amps[k - 1] * wave(k * phase) for k = 1, 2, 3..., where wave is np.sin or np.cos.
+
+    Clenshaw's recurrence gives the exact sum, up to rounding, with one sine and one cosine per
+    sample instead of one per harmonic.
+    """
+    out = np.empty(len(phase))
+    for start in range(0, len(phase), _BLOCK):
+        ph = phase[start:start + _BLOCK]
+        cos = np.cos(ph)
+        two_cos = 2.0 * cos
+        b1, b2, work = np.zeros(len(ph)), np.zeros(len(ph)), np.empty(len(ph))
+        for amp in amps[::-1]:
+            # b1, b2 = amp + 2 * cos * b1 - b2, b1
+            np.multiply(two_cos, b1, out=work)
+            work -= b2
+            work += amp
+            b1, b2, work = work, b1, b2
+        out[start:start + _BLOCK] = b1 * np.sin(ph) if wave is np.sin else b1 * cos - b2
+    return out
+
+
 def _saw_bl(freq: float, n: int, sr: int, phase: float = 0.0) -> np.ndarray:
     """Band-limited saw via additive synthesis."""
-    t = _t(n, sr)
-    out = np.zeros(n)
-    k = 1
-    while k * freq < sr * 0.45 and k < 80:
-        out += np.sin(2 * np.pi * k * freq * t + k * phase) / k
-        k += 1
-    return out * (2 / np.pi)
+    k = _harmonic_numbers(freq, sr, 79)
+    return _sum_harmonics(2 * np.pi * freq * _t(n, sr) + phase, 1 / k) * (2 / np.pi)
 
 
 def _square_bl(freq: float, n: int, sr: int, duty: float = 0.5, phase: float = 0.0) -> np.ndarray:
-    t = _t(n, sr)
-    out = np.zeros(n)
-    k = 1
-    while k * freq < sr * 0.45 and k < 120:
-        # Fourier series of a pulse with given duty
-        out += (2 / (k * np.pi)) * np.sin(np.pi * k * duty) * np.cos(2 * np.pi * k * freq * t + k * phase)
-        k += 1
-    return out * 1.6
+    k = _harmonic_numbers(freq, sr, 119)
+    amps = 2 / (k * np.pi) * np.sin(np.pi * k * duty)  # Fourier series of a pulse with given duty
+    return _sum_harmonics(2 * np.pi * freq * _t(n, sr) + phase, amps, np.cos) * 1.6
 
 
 def _triangle_bl(freq: float, n: int, sr: int) -> np.ndarray:
-    t = _t(n, sr)
-    out = np.zeros(n)
-    k = 1
-    sign = 1.0
-    while k * freq < sr * 0.45 and k < 60:
-        out += sign * np.sin(2 * np.pi * k * freq * t) / (k * k)
-        k += 2
-        sign = -sign
-    return out * (8 / np.pi ** 2)
+    k = _harmonic_numbers(freq, sr, 59)
+    amps = np.array([0, 1, 0, -1])[k % 4] / k ** 2  # odd harmonics only, with alternating sign
+    return _sum_harmonics(2 * np.pi * freq * _t(n, sr), amps) * (8 / np.pi ** 2)
 
 
 def _lowpass(x: np.ndarray, cutoff: float, sr: int, order: int = 2) -> np.ndarray:
@@ -149,11 +164,7 @@ def render_synth(preset: str, midi: float, dur: float, velocity: float, sr: int,
     elif preset == "lead":
         vib = 0.006 * np.sin(2 * np.pi * 5.5 * t) * np.clip((t - 0.15) / 0.2, 0, 1)
         ph = 2 * np.pi * f * np.cumsum(1.0 + vib) / sr
-        x = np.zeros(n)
-        k = 1
-        while k * f < sr * 0.45 and k < 40:
-            x += np.sin(k * ph) / k
-            k += 1
+        x = _sum_harmonics(ph, 1 / _harmonic_numbers(f, sr, 39))
         x = _square_bl(f, n, sr, duty=0.3) * 0.5 + x * 0.4
         x = _lowpass(x, 3500 + 2500 * vel, sr)
         x *= 0.6
