@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from dataclasses import dataclass, field
-from typing import Iterable, Sequence
+from typing import Iterable, Mapping, Sequence
 
 import numpy as np
 import trimesh
@@ -549,6 +550,19 @@ class Skeleton:
 # ---------------------------------------------------------------------------
 
 
+# "arm_left", "Hand.L", "r_foot" (the side is a whole word) or "LeftArm", "mixamorig:RightHand" (CamelCase)
+_BONE_SIDE = re.compile(
+    r"(?<![A-Za-z])(?:left|right|Left|Right|LEFT|RIGHT|l|r|L|R)(?![A-Za-z])|(?:Left|Right)(?![a-z])"
+)
+_OPPOSITE_SIDE = {"left": "right", "Left": "Right", "LEFT": "RIGHT", "l": "r", "L": "R"}
+_OPPOSITE_SIDE.update({v: k for k, v in _OPPOSITE_SIDE.items()})
+
+
+def mirrored_bone_name(bone: str) -> str:
+    """Name of the bone on the other side of the body; names without a side are returned unchanged."""
+    return _BONE_SIDE.sub(lambda m: _OPPOSITE_SIDE[m.group()], bone)
+
+
 @dataclass
 class Part:
     name: str
@@ -848,8 +862,12 @@ class Group:
             scale=scale,
         )
 
-    def mirror_x(self, new_name: str | None = None) -> "Group":
-        """Return a deep copy of this group mirrored across X=0 with corrected triangle winding."""
+    def mirror_x(self, new_name: str | None = None, bone_map: Mapping[str, str] | None = None) -> "Group":
+        """Return a deep copy of this group mirrored across X=0 with corrected triangle winding.
+
+        Bones swap sides by name ("arm_left" -> "arm_right"). Use bone_map={source: target} for bones
+        that are named differently, or {name: name} to keep a part on the original bone.
+        """
         mirrored = copy.deepcopy(self)
         mirrored.name = new_name or f"{self.name}_mirrored"
 
@@ -859,6 +877,8 @@ class Group:
             g.rotation_deg = (g.rotation_deg[0], -g.rotation_deg[1], -g.rotation_deg[2])
             for p in g.parts:
                 p.name = f"{p.name}_mirror"
+                if p.bone is not None:
+                    p.bone = (bone_map or {}).get(p.bone, mirrored_bone_name(p.bone))
                 verts = np.asarray(p.mesh.vertices, dtype=np.float64).copy()
                 verts[:, 0] *= -1.0
                 faces = np.asarray(p.mesh.faces, dtype=np.int64)[:, ::-1].copy()

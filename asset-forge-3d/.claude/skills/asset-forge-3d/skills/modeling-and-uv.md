@@ -23,11 +23,11 @@
   ```python
   root.children.append(pauldron_l.mirror_x("pauldron_right"))
   ```
-  `mirror_x()` automatically flips triangle winding so outward normals stay valid.
+  `mirror_x()` automatically flips triangle winding so outward normals stay valid, and swaps left/right bones by name (`arm_left` -> `arm_right`). Pass `bone_map={"source": "target"}` for bones named differently, or `{"name": "name"}` to keep a part on its original bone.
 
 ## Skeleton / Rig Metadata
 - For characters or animated props, register bones on `model.skeleton.add_bone(name, parent, head, tail)` and pass `bone="bone_name"` when adding parts.
 - `export_glb()` embeds the rig in glTF metadata and writes `<name>.rig.json`.
 
 ## Automatic Box / Triplanar UVs
-- You do **not** hand-unwrap UVs. `bake_model_textures()` splits every part into up to 6 directional islands (`+X, -X, +Y, -Y, +Z, -Z`) with uniform world-space texel density and pixel-bleed dilation, guaranteeing zero overlapping faces and zero stretched UVs.
+- You do **not** hand-unwrap UVs. `bake_model_textures()` splits every part into directional islands (`+X, -X, +Y, -Y, +Z, -Z`; surfaces that would overlap in the same direction, such as a table top and its base, get separate islands) with uniform world-space texel density and pixel-bleed dilation, guaranteeing zero overlapping faces and zero stretched UVs.

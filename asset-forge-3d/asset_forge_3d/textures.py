@@ -214,8 +214,73 @@ class _UVIsland:
     atlas_h: float = 0.0
 
 
+def _uv_overlap(a: np.ndarray, b: np.ndarray, eps: float) -> np.ndarray:
+    """(A, B) bool matrix: do UV triangles a (A, 3, 2) and b (B, 3, 2) share area? Touching edges do not count."""
+    a_min, a_max = a.min(axis=1), a.max(axis=1)
+    b_min, b_max = b.min(axis=1), b.max(axis=1)
+    out = np.zeros((len(a), len(b)), dtype=bool)
+    chunk = 256  # keeps the pairwise bounding-box test small on dense meshes
+    for start in range(0, len(a), chunk):
+        s = slice(start, start + chunk)
+        near = np.all(np.minimum(a_max[s, None], b_max[None]) - np.maximum(a_min[s, None], b_min[None]) > eps, axis=2)
+        ia, ib = np.nonzero(near)
+        if len(ia) == 0:
+            continue
+        ta, tb = a[start + ia], b[ib]
+        # Separating axis test: the triangles overlap unless some edge normal separates them
+        hit = np.ones(len(ia), dtype=bool)
+        for tri in (ta, tb):
+            for k in range(3):
+                edge = tri[:, (k + 1) % 3] - tri[:, k]
+                axis = np.stack([-edge[:, 1], edge[:, 0]], axis=1)
+                axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-12)
+                pa = np.einsum("nij,nj->ni", ta, axis)
+                pb = np.einsum("nij,nj->ni", tb, axis)
+                hit &= np.minimum(pa.max(axis=1), pb.max(axis=1)) - np.maximum(pa.min(axis=1), pb.min(axis=1)) > eps
+        out[start + ia[hit], ib[hit]] = True
+    return out
+
+
+def _separate_stacked_faces(mesh: trimesh.Trimesh, f_idx: np.ndarray, uv: np.ndarray) -> list[np.ndarray]:
+    """Group the faces of one projection direction so that no group covers the same UV area twice.
+
+    Returns arrays of positions into f_idx. Faces that do not overlap stay together in a single group; stacked
+    surfaces (table top and base, both walls of a U profile) are kept whole and moved to separate groups.
+    """
+    eps = 1e-6 * max(float(np.ptp(uv.reshape(-1, 2), axis=0).max()), 1e-6)
+    overlap = _uv_overlap(uv, uv, eps)
+    np.fill_diagonal(overlap, False)
+    if not overlap.any():
+        return [np.arange(len(f_idx))]
+
+    local = np.full(len(mesh.faces), -1, dtype=np.int64)
+    local[f_idx] = np.arange(len(f_idx))
+    adj = local[np.asarray(mesh.face_adjacency, dtype=np.int64).reshape(-1, 2)]
+    adj = adj[np.all(adj >= 0, axis=1)]
+    surfaces = trimesh.graph.connected_components(adj, nodes=np.arange(len(f_idx)), min_len=1)
+    pieces: list[np.ndarray] = []
+    for surface in sorted((np.sort(c) for c in surfaces), key=lambda c: int(c[0])):
+        if overlap[np.ix_(surface, surface)].any():  # a surface that passes over itself, e.g. a spiral ramp
+            pieces.extend(surface[:, None])
+        else:
+            pieces.append(surface)
+
+    groups: list[np.ndarray] = []
+    for piece in pieces:
+        for g, members in enumerate(groups):
+            if not overlap[np.ix_(piece, members)].any():
+                groups[g] = np.concatenate([members, piece])
+                break
+        else:
+            groups.append(piece)
+    return [np.sort(g) for g in groups]
+
+
 def _split_part_into_islands(part_idx: int, mesh: trimesh.Trimesh) -> list[_UVIsland]:
-    """Split a part's faces into up to 6 directional box-projection islands (+X,-X,+Y,-Y,+Z,-Z)."""
+    """Split a part's faces into directional box-projection islands (+X,-X,+Y,-Y,+Z,-Z).
+
+    A direction gets more than one island only when some of its surfaces would overlap in the projection.
+    """
     verts = np.asarray(mesh.vertices, dtype=np.float64)
     faces = np.asarray(mesh.faces, dtype=np.int64)
     normals = np.asarray(mesh.face_normals, dtype=np.float64)
@@ -243,12 +308,14 @@ def _split_part_into_islands(part_idx: int, mesh: trimesh.Trimesh) -> list[_UVIs
             uv[:, :, 0] = tri_v[:, :, 0]
             uv[:, :, 1] = tri_v[:, :, 1]
 
-        uv_min = uv.reshape(-1, 2).min(axis=0)
-        uv_max = uv.reshape(-1, 2).max(axis=0)
-        uv -= uv_min
-        w = max(float(uv_max[0] - uv_min[0]), 1e-4)
-        h = max(float(uv_max[1] - uv_min[1]), 1e-4)
-        islands.append(_UVIsland(part_idx=part_idx, face_indices=f_idx, local_uv=uv, width=w, height=h))
+        for sel in _separate_stacked_faces(mesh, f_idx, uv):
+            isl_uv = uv[sel]
+            uv_min = isl_uv.reshape(-1, 2).min(axis=0)
+            uv_max = isl_uv.reshape(-1, 2).max(axis=0)
+            isl_uv = isl_uv - uv_min
+            w = max(float(uv_max[0] - uv_min[0]), 1e-4)
+            h = max(float(uv_max[1] - uv_min[1]), 1e-4)
+            islands.append(_UVIsland(part_idx=part_idx, face_indices=f_idx[sel], local_uv=isl_uv, width=w, height=h))
     return islands
 
 

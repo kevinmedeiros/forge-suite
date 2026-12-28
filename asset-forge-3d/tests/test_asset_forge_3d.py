@@ -81,6 +81,20 @@ def test_group_transforms_mirror_and_ground_align():
         assert m.volume > 0
 
 
+def test_mirror_x_swaps_left_and_right_bones():
+    arm = Group("arm")
+    names = ["arm_left", "Hand.L", "r_foot", "mixamorig:LeftArm", "head", "cleft", None, "wing_a"]
+    for i, bone in enumerate(names):
+        arm.add_box(f"p{i}", bone=bone)
+
+    mirrored = arm.mirror_x(bone_map={"wing_a": "wing_b"})
+    assert [p.bone for p in mirrored.parts] == [
+        "arm_right", "Hand.R", "l_foot", "mixamorig:RightArm", "head", "cleft", None, "wing_b"]
+    assert [p.bone for p in arm.parts] == names, "the source group must not change"
+    # an explicit entry wins over the automatic left/right swap
+    assert arm.mirror_x(bone_map={"arm_left": "arm_left"}).parts[0].bone == "arm_left"
+
+
 def test_auto_box_uv_and_atlas_bounds():
     mesh = make_box((2.0, 1.0, 0.5))
     unwrapped, uvs = auto_box_uv(mesh, texel_scale=1.0)
@@ -97,6 +111,48 @@ def test_auto_box_uv_and_atlas_bounds():
     assert baked.combined_uvs.min() >= -1e-4
     assert baked.combined_uvs.max() <= 1.0 + 1e-4
     assert baked.albedo_image.size == (256, 256)
+
+
+def _overlapping_uv_pairs(uvs: np.ndarray) -> int:
+    """Count pairs of UV triangles that share area (separating axis test, touching edges do not count)."""
+    tris = uvs.reshape(-1, 3, 2)
+    count = 0
+    for i in range(len(tris) - 1):
+        a, rest = tris[i], tris[i + 1:]
+        depth = np.full(len(rest), np.inf)
+        for tri_set in (np.broadcast_to(a, rest.shape), rest):
+            for k in range(3):
+                edge = tri_set[:, (k + 1) % 3] - tri_set[:, k]
+                axis = np.stack([-edge[:, 1], edge[:, 0]], axis=1)
+                axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-12)
+                pa = axis @ a.T
+                pb = np.einsum("nij,nj->ni", rest, axis)
+                depth = np.minimum(depth, np.minimum(pa.max(1), pb.max(1)) - np.maximum(pa.min(1), pb.min(1)))
+        count += int(np.sum(depth > 1e-5))
+    return count
+
+
+def _spiral_ramp(turns: int = 2, steps: int = 16) -> trimesh.Trimesh:
+    """One connected surface that passes over itself."""
+    ang = np.linspace(0.0, turns * 2.0 * np.pi, turns * steps + 1)
+    rows = [[(r * np.cos(a), 0.12 * a, r * np.sin(a)) for r in (0.3, 0.8)] for a in ang]
+    quads = [(2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2) for i in range(len(ang) - 1)]
+    faces = [f for a, b, c, d in quads for f in ((a, c, b), (a, d, c))]
+    return trimesh.Trimesh(vertices=np.array(rows).reshape(-1, 3), faces=faces, process=False)
+
+
+@pytest.mark.parametrize("name, mesh", [
+    ("table", make_lathe([(0.5, 0.0), (0.5, 0.1), (0.1, 0.15), (0.1, 0.7), (0.5, 0.75), (0.5, 0.85)], sections=16)),
+    ("u_profile", make_extrude_polygon([(0, 0), (3, 0), (3, 2), (2, 2), (2, 1), (1, 1), (1, 2), (0, 2)], depth=1.0)),
+    ("spiral_ramp", _spiral_ramp()),
+])
+def test_stacked_surfaces_do_not_share_uv_space(name, mesh):
+    model = AssetModel(name)
+    model.root.add_part(name, mesh)
+    model.align_to_ground()
+    baked = bake_model_textures(model, atlas_size=128, ao_config=ContactAOConfig(enabled=False))
+    assert len(baked.combined_mesh.faces) == len(mesh.faces)
+    assert _overlapping_uv_pairs(baked.combined_uvs) == 0
 
 
 def test_all_direction_contact_ao_darkens_crevices():
@@ -236,3 +292,8 @@ def test_dungeon_kit_lineage_v1_to_v2():
     assert m2.triangle_count() > m1.triangle_count()
     assert validate_model(m1).passed
     assert validate_model(m2).passed
+
+    # The right pauldron is a mirrored copy of the left one and must follow the right arm
+    bones = {part.name: part.bone for part, _ in m2.flatten_parts()}
+    assert bones["pauldron_plate"] == "arm_left"
+    assert bones["pauldron_plate_mirror"] == "arm_right"
