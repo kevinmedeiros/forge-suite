@@ -31,6 +31,8 @@ npm run lab                                # mostra o caminho de lab/index.html 
 | node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites e paletas. |
 | node bin/asset-forge-2d.js lab | Imprime o caminho do laboratório. |
 
+Um erro aparece em poucas linhas, com a linha do seu script que o causou. Acrescente --traceback ao comando para ver o erro completo.
+
 ### Formato de um script de asset
 
 ~~~js

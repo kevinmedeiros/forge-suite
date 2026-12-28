@@ -68,7 +68,8 @@ function sheetFromDir(dir, outFile, opts) {
   opts = opts || {};
   const files = loadDirPNGs(dir).filter((f) => path.resolve(f) !== path.resolve(outFile || ''));
   const items = files.map((f) => {
-    const img = png.decodePNG(fs.readFileSync(f));
+    let img;
+    try { img = png.decodePNG(fs.readFileSync(f)); } catch (e) { throw new Error('Cannot read ' + f + ': ' + e.message, { cause: e }); }
     return { name: path.relative(dir, f).replace(/\.png$/i, '').replace(/\\/g, '/'), image: img };
   });
   if (!items.length) throw new Error('No PNG files found in ' + dir);

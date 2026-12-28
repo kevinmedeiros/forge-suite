@@ -227,7 +227,10 @@ def validate_glb(
     if not path.exists():
         return ValidationReport(passed=False, errors=[f"File not found: {path}"])
 
-    loaded = trimesh.load(str(path), force="scene")
+    try:
+        loaded = trimesh.load(str(path), force="scene")
+    except Exception as ex:  # trimesh raises many different types for corrupt files
+        return ValidationReport(passed=False, errors=[f"Cannot read {path}: {ex}"])
     items: list[tuple[str, trimesh.Trimesh, np.ndarray | None]] = []
 
     if isinstance(loaded, trimesh.Scene):
