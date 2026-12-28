@@ -62,6 +62,47 @@ def test_all_primitives_valid_and_watertight():
         assert mesh.volume > 0, f"{name} should have positive outward volume"
 
 
+def test_extrude_polygon_ignores_repeated_points():
+    square = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)]
+    expected = make_extrude_polygon(square, depth=1.0)
+    repeated = {
+        "closed": [*square, square[0]],
+        "closed clockwise": [*square[::-1], square[-1]],
+        "repeated in the middle": [square[0], square[1], square[1], *square[2:]],
+        "closed with rounding": [*square, (-0.5 + 1e-13, -0.5)],
+    }
+    for name, points in repeated.items():
+        mesh = make_extrude_polygon(points, depth=1.0)
+        assert mesh.is_watertight, f"{name} polygon is not watertight"
+        assert len(mesh.faces) == len(expected.faces), name
+        assert mesh.volume == pytest.approx(1.0), name
+    with pytest.raises(ValueError, match="3 different points"):
+        make_extrude_polygon([(0.0, 0.0), (1.0, 0.0), (1.0, 0.0), (0.0, 0.0)])
+
+
+def test_negative_group_scale_keeps_faces_outward(tmp_path: Path):
+    box = make_box((1.0, 0.6, 0.4))
+    for scale in [(-1, 1, 1), (1, -1, 1), (-1, -1, 1), (-1, -1, -1), (-2, 0.5, 1)]:
+        outer = Group("outer", scale=scale)
+        outer.add_part("own", box)
+        outer.add_group("inner", rotation_deg=(20, 30, 0), scale=(1, 1, -1)).add_part("nested", box)
+        for part, mesh in outer.flatten():
+            size = abs(np.prod(scale)) * box.volume
+            assert mesh.volume == pytest.approx(size), f"{part.name} is inside out with scale {scale}"
+
+    # and the exported file shows the same, with and without the hierarchy
+    model = AssetModel("flipped")
+    model.add_material(MaterialSpec("iron", base_color="#49505C"))
+    model.root.add_group("left", scale=(-1, 1, 1)).add_part("p", box, material_id="iron")
+    model.align_to_ground()
+    baked = bake_model_textures(model, atlas_size=128)
+    for merged in (False, True):
+        path = export_glb(model, baked, tmp_path / f"{merged}.glb", merge_by_material=merged)
+        a, b, c = _world_triangles(path).reshape(-1, 3, 3).transpose(1, 0, 2)
+        volume = np.einsum("ij,ij->i", a, np.cross(b, c)).sum() / 6.0
+        assert volume == pytest.approx(box.volume, abs=1e-3)
+
+
 def test_group_transforms_mirror_and_ground_align():
     model = AssetModel("transform_test")
     arm_l = model.root.add_group("arm_l", position=(-0.5, 1.0, 0.0), rotation_deg=(0.0, 0.0, 15.0))

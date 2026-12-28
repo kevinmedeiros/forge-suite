@@ -161,6 +161,18 @@ def _instruments(args) -> int:
     return 0
 
 
+def _setup(args) -> int:
+    import runpy
+    script = Path(__file__).resolve().parent.parent / "scripts" / "setup_soundfonts.py"
+    argv = [a for a, on in (("--check", args.check), ("--force", args.force)) if on]
+    sys.argv = [str(script)] + argv
+    try:
+        runpy.run_path(str(script), run_name="__main__")
+    except SystemExit as ex:
+        return int(ex.code or 0)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="music_forge", description="Music Forge: JSON songs -> WAV/OGG loops")
     ap.add_argument("--version", action="version", version=f"music-forge {__version__}")
@@ -195,15 +207,3 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-def _setup(args) -> int:
-    import runpy
-    script = Path(__file__).resolve().parent.parent / "scripts" / "setup_soundfonts.py"
-    argv = [a for a, on in (("--check", args.check), ("--force", args.force)) if on]
-    sys.argv = [str(script)] + argv
-    try:
-        runpy.run_path(str(script), run_name="__main__")
-    except SystemExit as ex:
-        return int(ex.code or 0)
-    return 0

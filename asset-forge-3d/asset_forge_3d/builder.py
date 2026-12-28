@@ -344,12 +344,17 @@ def make_extrude_polygon(
     axis: str = "z",
     center: Sequence[float] = (0.0, 0.0, 0.0),
 ) -> trimesh.Trimesh:
-    """Extrude a simple 2D polygon along axis ('x', 'y', or 'z'), centered at 0 along that axis."""
+    """Extrude a simple 2D polygon along axis ('x', 'y', or 'z'), centered at 0 along that axis.
+
+    The polygon closes by itself. Consecutive repeated points, such as a last point equal to the first, are ignored.
+    """
     if depth <= 0:
         raise ValueError("Extrude depth must be positive")
-    pts = [(float(p[0]), float(p[1])) for p in points_2d]
+    raw = [(float(p[0]), float(p[1])) for p in points_2d]
+    # a repeated point would add zero-area faces and leave the mesh open
+    pts = [p for i, p in enumerate(raw) if math.dist(p, raw[i - 1]) > 1e-9]
     if len(pts) < 3:
-        raise ValueError("Polygon needs at least 3 points")
+        raise ValueError("Polygon needs at least 3 different points")
     if _polygon_signed_area(pts) < 0:
         pts = list(reversed(pts))
 
@@ -892,13 +897,10 @@ class Group:
 
     def flatten(self, parent_matrix: np.ndarray | None = None) -> list[tuple[Part, trimesh.Trimesh]]:
         M = self.local_matrix() if parent_matrix is None else (parent_matrix @ self.local_matrix())
-        det = float(np.linalg.det(M[:3, :3]))
         out: list[tuple[Part, trimesh.Trimesh]] = []
         for p in self.parts:
             m = p.mesh.copy()
-            m.apply_transform(M)
-            if det < 0:
-                m.invert()
+            m.apply_transform(M)  # trimesh already flips the winding when M mirrors the mesh
             out.append((p, m))
         for child in self.children:
             out.extend(child.flatten(M))

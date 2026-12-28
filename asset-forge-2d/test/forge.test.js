@@ -165,6 +165,19 @@ test('9-slice keeps all four borders when the panel is smaller than its margins'
   }
 });
 
+test('gradient accepts a Ramp', () => {
+  const colors = ['#102030', '#80c0f0', '#ffffff'];
+  const { Ramp } = forge.color;
+  const draw = (opts) => { const c = forge.createCanvas(24, 16); c.gradient({ direction: 'horizontal', ...opts }); return Array.from(c.data); };
+  assert.deepEqual(draw({ colors: new Ramp(colors) }), draw({ colors }));
+  // the ramp keeps its own settings, and explicit options win over them
+  assert.deepEqual(draw({ colors: new Ramp(colors, { steps: 4, intensity: 0.5 }) }), draw({ colors, steps: 4, intensity: 0.5 }));
+  assert.deepEqual(draw({ colors: new Ramp(colors, { steps: 4, intensity: 0.5 }), steps: 3 }), draw({ colors, steps: 3, intensity: 0.5 }));
+  const ramp = new Ramp(colors, { steps: 4 });
+  draw({ colors: ramp, steps: 2 });
+  assert.equal(ramp.steps, 4);
+});
+
 test('parseColor rejects strings that are not hex colors', () => {
   for (const bad of ['red', 'blue', 'gold', '#zzzzzz', '#12345g', '', '#', 'white']) {
     assert.throws(() => forge.color.parseColor(bad), /Invalid color/, bad);

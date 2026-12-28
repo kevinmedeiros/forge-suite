@@ -239,8 +239,11 @@
      */
     gradient(opts) {
       opts = opts || {};
-      const colors = (opts.colors || ['#000000', '#ffffff']).map((c) => (typeof c === 'string' || Array.isArray(c) ? parseColor(c) : c));
-      const ramp = colors instanceof core.Ramp ? colors : new core.Ramp(colors, { intensity: opts.intensity, steps: opts.steps });
+      const given = opts.colors instanceof core.Ramp ? opts.colors : { colors: opts.colors || ['#000000', '#ffffff'] };
+      const ramp = new core.Ramp(given.colors, {
+        intensity: opts.intensity == null ? given.intensity : opts.intensity,
+        steps: opts.steps == null ? given.steps : opts.steps,
+      });
       const rect = opts.rect || [0, 0, this.width, this.height];
       const type = opts.type || 'linear';
       const from = opts.from || (opts.direction === 'horizontal' ? [rect[0], rect[1]] : [rect[0], rect[1]]);
