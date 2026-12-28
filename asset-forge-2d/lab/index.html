@@ -24,15 +24,31 @@
   .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
   button { background:var(--accent); color:#1f1c19; border:0; border-radius:5px; padding:7px 12px; font-weight:600; cursor:pointer; }
   button.secondary { background:#3d3731; color:var(--ink); }
-  .stage { display:flex; flex-direction:column; gap:12px; }
+  .stage { display:flex; flex-direction:column; gap:12px; min-width:0; }
   .views { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
-  .view { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; }
+  .view { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; max-width:100%; }
+  .scroll { overflow:auto; }
+  #view { max-width:100%; }
   .view h3 { margin:0 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
   canvas { image-rendering: pixelated; background:
      repeating-conic-gradient(#3a3530 0 25%, #34302b 0 50%) 0 0/16px 16px; display:block; }
   textarea { width:100%; min-height:150px; background:#1a1714; color:#d8ccb0; border:1px solid var(--line); border-radius:6px; font:12px ui-monospace, Menlo, Consolas, monospace; padding:8px; }
   .hint { color:var(--muted); font-size:12px; }
   .check { display:flex; align-items:center; gap:6px; margin:6px 0; }
+  /* Phones and narrow windows: one column, with the result always visible above the controls */
+  @media (max-width: 800px) {
+    header { flex-direction:column; gap:2px; padding:10px 12px; }
+    main { display:flex; flex-direction:column; gap:12px; padding:12px; }
+    .stage, .views { display:contents; }
+    .view { order:2; }
+    .result { order:0; position:sticky; top:0; z-index:1; display:flex; flex-direction:column; align-items:center; box-shadow:0 6px 12px rgba(0,0,0,.45); }
+    .result h3 { display:none; }
+    .controls { order:1; }
+    label.row { margin:10px 0; }
+    select, input[type=number], textarea { font-size:16px; } /* smaller text makes iOS zoom in on focus */
+    .colors input[type=color] { width:40px; height:40px; }
+    button { padding:10px 14px; }
+  }
 </style>
 </head>
 <body>
@@ -88,8 +104,8 @@
 
   <section class="stage">
     <div class="views">
-      <div class="view"><h3>Resultado</h3><canvas id="view"></canvas></div>
-      <div class="view"><h3>Tamanho real (1×)</h3><canvas id="real"></canvas></div>
+      <div class="view result"><h3>Resultado</h3><canvas id="view"></canvas></div>
+      <div class="view"><h3>Tamanho real (1×)</h3><div class="scroll"><canvas id="real"></canvas></div></div>
     </div>
     <div class="view"><h3>Preset JSON</h3><textarea id="json" readonly></textarea></div>
   </section>
@@ -165,6 +181,14 @@
     ctx.putImageData(img, 0, 0);
   }
 
+  // Whole-number zoom, so every pixel has the same size. An image that does not fit is shrunk (width: see the CSS).
+  function fitView() {
+    const view = $('view'), narrow = window.innerWidth <= 800;
+    const zoom = (narrow ? Math.min(window.innerWidth * 0.8, window.innerHeight * 0.4) : 512) / Math.max(view.width, view.height);
+    view.style.width = view.width * (zoom >= 1 ? Math.floor(zoom) : narrow ? zoom : 1) + 'px';
+    view.style.imageRendering = view.clientWidth < view.width ? 'auto' : '';
+  }
+
   let current = null;
   function render() {
     const p = params();
@@ -177,8 +201,7 @@
       for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) shown.drawImage(current, x * current.width, y * current.height);
     }
     toImageData($('view'), shown);
-    const scale = Math.max(1, Math.floor(512 / Math.max(shown.width, shown.height)));
-    $('view').style.width = shown.width * scale + 'px';
+    fitView();
     toImageData($('real'), current);
     $('json').value = JSON.stringify(p, null, 2);
   }
@@ -208,6 +231,7 @@
   $('exportJson').addEventListener('click', () => download(new Blob([JSON.stringify(params(), null, 2) + '\n'], { type: 'application/json' }), 'asset-forge-2d_' + $('preset').value + '.preset.json'));
   $('copyJson').addEventListener('click', () => { navigator.clipboard && navigator.clipboard.writeText($('json').value); });
 
+  window.addEventListener('resize', fitView);
   buildColorInputs();
   render();
   window.AF2DLab = { params, generate, render };

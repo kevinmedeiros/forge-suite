@@ -258,7 +258,7 @@ function openLab() {
   });
   for (const m of html.matchAll(/<input[^>]*\bid="(\w+)"[^>]*\bvalue="([^"]*)"/g)) element(m[1]).value = m[2];
   for (const m of html.matchAll(/<select id="(\w+)">\s*<option(?: value="([^"]*)")?>([^<]*)/g)) element(m[1]).value = m[2] || m[3];
-  const sandbox = { document: { getElementById: element, createElement: () => element('new'), querySelectorAll: () => [] } };
+  const sandbox = { document: { getElementById: element, createElement: () => element('new'), querySelectorAll: () => [] }, addEventListener() {} };
   sandbox.window = sandbox;
   vm.createContext(sandbox);
   for (const m of html.matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
