@@ -13,7 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from music_forge import soundfont  # noqa: E402
+from music_forge import renderer, soundfont  # noqa: E402
 from music_forge.renderer import check_song, load_song, render_song, seam_metrics  # noqa: E402
 from music_forge.soundfont import (DRUM_HITS, REAL_INSTRUMENTS, find_default_soundfont,  # noqa: E402
                                    fluidsynth_path)
@@ -165,6 +165,23 @@ def test_setup_soundfont_check():
                        cwd=ROOT, capture_output=True, text=True)
     assert r.returncode == 0, r.stdout + r.stderr
     assert "ready for real:* instruments" in r.stdout
+
+
+@pytest.mark.parametrize("track", [
+    {"notes": [["C9", 0, 1]], "transpose": 12},
+    {"notes": [["C0", 0, 1]], "transpose": -24},
+    {"chords": ["C"], "octave": 9, "transpose": 5},
+])
+def test_pitch_outside_midi_range_is_an_error(monkeypatch, track):
+    """MIDI only has keys 0-127; anything else used to wrap around and play a completely different note."""
+    monkeypatch.setattr(renderer, "fluidsynth_path", lambda: "fluidsynth")
+    monkeypatch.setattr(renderer, "find_default_soundfont", lambda *a: Path("any.sf2"))
+    monkeypatch.setattr(renderer, "run_fluidsynth", lambda sf, midi, sr: np.zeros((sr, 2)))
+    with pytest.raises(MusicError, match="outside the MIDI range"):
+        render_song(song([{"instrument": "real:piano", **track}]))
+    # the limits themselves are valid
+    render_song(song([{"instrument": "real:piano", "notes": [["G8", 0, 1]], "transpose": 12}]))
+    render_song(song([{"instrument": "real:piano", "notes": [["C0", 0, 1]], "transpose": -12}]))
 
 
 def riff_soundfont(body: bytes) -> bytes:

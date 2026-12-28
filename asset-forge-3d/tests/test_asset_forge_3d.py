@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -215,6 +216,18 @@ def test_external_pbr_texture_binding(tmp_path: Path):
     img_arr = np.asarray(baked.albedo_image)
     assert img_arr[:, :, 0].max() > 180
     assert img_arr[:, :, 1].max() > 180
+
+
+@pytest.mark.parametrize("field", ["roughness_path", "normal_path"])
+def test_unsupported_pbr_maps_warn(field):
+    with pytest.warns(UserWarning, match=field):
+        PBRTextureBinding(albedo_path="a.png", **{field: "b.png"})
+
+
+def test_supported_pbr_binding_does_not_warn():
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        PBRTextureBinding(albedo_path="a.png", uv_tile=(2.0, 2.0))
 
 
 def test_validation_catches_errors():

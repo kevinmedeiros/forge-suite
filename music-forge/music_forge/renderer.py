@@ -486,6 +486,9 @@ def _render_sf_track(tr, kind, iname, events, song, song_dir, sr, loop_samples, 
         v = int(np.clip(round(vel * 127), 1, 127))
         for p in ev.pitches:
             key = int(p) if p is not None else DRUM_DEFAULT_HIT
+            if not 0 <= key <= 127:
+                raise MusicError(f"track[{ti}]: pitch {key} at beat {ev.start:g} is outside the MIDI range 0-127; "
+                                 "check 'transpose' and 'octave'")
             notes.append((on, off, key, v))
             if loop and on + max(0.02, ev.duration * spb) > loop_s and False:
                 pass

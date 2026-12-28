@@ -80,6 +80,18 @@ def test_cli_validate_exit_codes(tmp_path):
     assert r.returncode == 1 and "bpm" in r.stdout
 
 
+def test_cli_validate_reports_each_warning_once(tmp_path):
+    s = base_song(tracks=[{"instrument": "synth:pad", "notes": [["C4", 0, 1]], "colour": "blue"}])
+    song_file = tmp_path / "s.json"
+    song_file.write_text(json.dumps(s))
+    r = subprocess.run([sys.executable, "-m", "music_forge", "validate", str(song_file), "--json"],
+                       cwd=ROOT, capture_output=True, text=True)
+    report = json.loads(r.stdout)
+    assert report["ok"], report
+    assert sum("unknown key 'colour'" in w for w in report["warnings"]) == 1
+    assert len(report["warnings"]) == len(set(report["warnings"]))
+
+
 def test_cli_instruments():
     r = subprocess.run([sys.executable, "-m", "music_forge", "instruments", "--json"],
                        cwd=ROOT, capture_output=True, text=True)

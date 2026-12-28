@@ -4,6 +4,7 @@ convex edge wear, directional gradients, UV atlas packing, and optional external
 from __future__ import annotations
 
 import math
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Sequence
@@ -39,12 +40,25 @@ def parse_color(color: str | Sequence[int | float]) -> np.ndarray:
 
 @dataclass
 class PBRTextureBinding:
-    """Optional external PBR texture maps tiled cleanly over box/triplanar UVs (never front-projected)."""
+    """Optional external albedo map tiled cleanly over box/triplanar UVs (never front-projected).
+
+    Roughness and normal maps are not baked yet: setting them only warns. Use MaterialSpec.roughness and
+    MaterialSpec.metallic for the surface response.
+    """
 
     albedo_path: str | Path | None = None
     roughness_path: str | Path | None = None
     normal_path: str | Path | None = None
     uv_tile: tuple[float, float] = (1.0, 1.0)
+
+    def __post_init__(self) -> None:
+        ignored = [name for name in ("roughness_path", "normal_path") if getattr(self, name) is not None]
+        if ignored:
+            warnings.warn(
+                f"PBRTextureBinding: {' and '.join(ignored)} not supported yet and ignored; "
+                "only albedo_path is used",
+                stacklevel=3,
+            )
 
 
 @dataclass

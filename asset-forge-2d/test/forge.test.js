@@ -145,6 +145,44 @@ test('9-slice keeps corners unscaled when the panel grows', () => {
   }
 });
 
+test('9-slice keeps all four borders when the panel is smaller than its margins', () => {
+  // every ring of the source has its own colour, so each pixel tells its distance to the nearest edge
+  const S = 32, src = forge.createCanvas(S, S);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const ring = Math.min(x, y, S - 1 - x, S - 1 - y);
+    src.setPixel(x, y, [ring * 10, 100, 200, 255]);
+  }
+  for (const mode of ['stretch', 'tile']) for (const [w, h] of [[24, 24], [16, 48], [48, 15], [9, 9]]) {
+    const c = forge.createCanvas(w, h);
+    c.nineSlice(src, 0, 0, w, h, 13, { mode });
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (x !== 0 && y !== 0 && x !== w - 1 && y !== h - 1) continue;
+      assert.equal(c.getPixel(x, y)[0], 0, mode + ' ' + w + 'x' + h + ' lost its border at ' + x + ',' + y);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      assert.deepEqual(c.getPixel(x, y), c.getPixel(w - 1 - x, h - 1 - y), mode + ' ' + w + 'x' + h + ' is not symmetric');
+    }
+  }
+});
+
+test('parseColor rejects strings that are not hex colors', () => {
+  for (const bad of ['red', 'blue', 'gold', '#zzzzzz', '#12345g', '', '#', 'white']) {
+    assert.throws(() => forge.color.parseColor(bad), /Invalid color/, bad);
+  }
+  assert.deepEqual(forge.color.parseColor('#f80'), [255, 136, 0, 255]);
+  assert.deepEqual(forge.color.parseColor('FF880080'), [255, 136, 0, 128]);
+  assert.deepEqual(forge.color.parseColor('transparent'), [0, 0, 0, 0]);
+});
+
+test('hero and heart silhouettes are symmetric', () => {
+  for (const [name, last] of [['hero', 15], ['heart', 14]]) for (const outline of [true, false]) {
+    const s = forge.sprite.template(name, { outline });
+    for (let y = 0; y < s.height; y++) for (let x = 0; x <= last; x++) {
+      assert.equal(s.getPixel(x, y)[3], s.getPixel(last - x, y)[3], name + ' stray pixel at ' + x + ',' + y);
+    }
+  }
+});
+
 test('sprite sheet packing returns frames metadata', () => {
   const sheet = forge.sprite.packSheet([{ name: 'a', image: forge.sprite.template('coin') }, { name: 'b', image: forge.sprite.template('heart') }], { columns: 2, padding: 1 });
   assert.equal(sheet.image.width, 2 * 16 + 3);
