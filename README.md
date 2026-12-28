@@ -50,52 +50,113 @@ GitHub does not play `.ogg` inline in the README; open the file or download it t
 
 ## Quick start
 
-Requirements: [Git](https://git-scm.com), **Python 3.10+**, **Node.js 18+**, and **FluidSynth** (only for Music Forge's real instruments).
+Requirements: [Git](https://git-scm.com), **Python 3.10+**, **Node.js 18+**, and **FluidSynth** (only for Music Forge's real instruments). Pick your system, then [check the installation](#check-the-installation).
+
+The Python packages go into a virtual environment (`.venv`), because Homebrew and recent Debian/Ubuntu versions refuse to `pip install` into the system Python. **Activate it again in every new terminal**, and start Claude Code or Codex from a terminal where it is active.
 
 ### Windows (PowerShell)
+
+Skip the tools you already have, and open a new terminal after installing them:
+
+```powershell
+winget install --id Git.Git -e
+winget install --id Python.Python.3.13 -e
+winget install --id OpenJS.NodeJS.LTS -e
+```
 
 ```powershell
 git clone https://github.com/kevinmedeiros/forge-suite.git
 cd forge-suite
 
-python -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
+python -m venv .venv
+Set-ExecutionPolicy -Scope Process Bypass -Force   # Windows blocks scripts by default; this terminal only
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r music-forge/requirements.txt trimesh pillow soundfile pytest
 
-winget install fluidsynth
+# FluidSynth: official build, extracted where Music Forge looks for it
+$zip = "$env:TEMP\fluidsynth.zip"
+Invoke-WebRequest https://github.com/FluidSynth/fluidsynth/releases/download/v2.6.4/fluidsynth-v2.6.4-win10-x64-cpp11.zip -OutFile $zip
+Expand-Archive $zip -DestinationPath $env:LOCALAPPDATA
+
+# MuseScore_General.sf2 (~216 MB, MIT)
 cd music-forge
-python -m music_forge setup-soundfont      # downloads MuseScore_General.sf2 (~216 MB, MIT)
-python -m music_forge setup-soundfont --check
+python -m music_forge setup-soundfont
 cd ..
-
-node --version                              # Asset Forge 2D needs no npm install
 ```
 
-If `fluidsynth` is not on PATH after `winget`, set `$env:MUSIC_FORGE_FLUIDSYNTH = "C:\path\to\fluidsynth.exe"`.
+In a new terminal, from the `forge-suite` folder:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass -Force
+.\.venv\Scripts\Activate.ps1
+```
 
 ### macOS
 
+With [Homebrew](https://brew.sh):
+
 ```bash
+brew install git python node fluid-synth
+
 git clone https://github.com/kevinmedeiros/forge-suite.git
 cd forge-suite
 
-python3 -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r music-forge/requirements.txt trimesh pillow soundfile pytest
 
-brew install fluid-synth
-(cd music-forge && python3 -m music_forge setup-soundfont)
+# MuseScore_General.sf2 (~216 MB, MIT)
+(cd music-forge && python -m music_forge setup-soundfont)
 ```
+
+In a new terminal, from the `forge-suite` folder: `source .venv/bin/activate`
 
 ### Linux (Debian/Ubuntu)
 
 ```bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends git python3-venv nodejs npm fluidsynth
+
 git clone https://github.com/kevinmedeiros/forge-suite.git
 cd forge-suite
 
-python3 -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r music-forge/requirements.txt trimesh pillow soundfile pytest
 
-sudo apt-get install -y fluidsynth ffmpeg
-(cd music-forge && python3 -m music_forge setup-soundfont)
+# MuseScore_General.sf2 (~216 MB, MIT)
+(cd music-forge && python -m music_forge setup-soundfont --force)
 ```
 
-On Fedora use `sudo dnf install fluidsynth`; on Arch use `sudo pacman -S fluidsynth`. If you already have a General MIDI SoundFont such as `FluidR3_GM.sf2` from the `fluid-soundfont-gm` package, Music Forge finds it automatically, but MuseScore_General is the reference SoundFont used by the demos and tests.
+In a new terminal, from the `forge-suite` folder: `source .venv/bin/activate`
+
+`--force` matters here: the `fluidsynth` package brings a small SoundFont of its own, and without `--force` Music Forge would use that one instead of downloading the reference used by the demos and tests.
+
+For other distributions, only the first two commands change: `sudo dnf install git python3 nodejs npm fluidsynth` on Fedora, `sudo pacman -S git python nodejs npm fluidsynth` on Arch. If your distribution has an older Node.js, get one from [nodejs.org](https://nodejs.org).
+
+### Check the installation
+
+From the repository folder, with the virtual environment active:
+
+```bash
+python --version                            # 3.10 or newer
+node --version                              # v18 or newer; Asset Forge 2D needs no npm install
+cd music-forge
+python -m music_forge setup-soundfont --check
+cd ..
+```
+
+The last command must end with `ready for real:* instruments` and show `MuseScore_General.sf2`.
+
+| Problem | Solution |
+|---|---|
+| `externally-managed-environment` | The virtual environment is not active. Activate it and repeat the `pip` command. |
+| `No module named numpy` (or `trimesh`, `pytest`...) | Same cause: activate the virtual environment in this terminal. |
+| `ensurepip is not available` (Debian/Ubuntu) | `sudo apt-get install python3-venv`, then delete `.venv` and create it again. |
+| PowerShell: "running scripts is disabled on this system" | `Set-ExecutionPolicy -Scope Process Bypass -Force`, then activate again. It only affects the current terminal. |
+| `fluidsynth: NOT FOUND` | Repeat the FluidSynth step. If it is installed somewhere else, set `MUSIC_FORGE_FLUIDSYNTH` to the full path of the executable. |
+| `soundfont: OK`, but not with `MuseScore_General.sf2` | Run `python -m music_forge setup-soundfont --force` in `music-forge/`. |
+| The SoundFont download fails | Run it again: an incomplete file is never used. To use another General MIDI `.sf2`, put it in `music-forge/soundfonts/`. |
 
 ## Try each framework
 
@@ -121,7 +182,7 @@ npm test
 cd ..
 ```
 
-Use `python3` instead of `python` on macOS/Linux if needed. To tweak 2D textures interactively, open `asset-forge-2d/lab/index.html` in a browser.
+Run these with the virtual environment active. To tweak 2D textures interactively, open `asset-forge-2d/lab/index.html` in a browser.
 
 ## Using with Claude Code and Codex
 

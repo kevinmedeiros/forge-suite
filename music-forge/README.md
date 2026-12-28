@@ -8,23 +8,25 @@ A música é código/dados, não áudio gerado por IA. O agente (Claude Code ou 
 
 ## Instalação
 
-Python 3.10+ com `numpy` e `scipy`, mais o FluidSynth e o SoundFont:
+O passo a passo completo para Windows, macOS e Linux está no [README principal](../README.md#quick-start). Em resumo, dentro de um ambiente virtual (o Homebrew e o Debian/Ubuntu recentes bloqueiam o `pip` no Python do sistema):
 
 ```bash
-pip install numpy scipy
-pip install soundfile          # opcional: exportação OGG (ou use o ffmpeg)
-python3 -m music_forge setup-soundfont
+python3 -m venv .venv
+source .venv/bin/activate      # Windows: .\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install soundfile # opcional: exportação OGG (ou use o ffmpeg)
+python -m music_forge setup-soundfont
 ```
 
-`setup-soundfont` (ou `python3 scripts/setup_soundfonts.py`) confere se o FluidSynth existe, procura um SoundFont e, se não achar, baixa o `MuseScore_General.sf2` (~216 MB, MIT) para `soundfonts/` e verifica o SHA-256 (se não bater, o arquivo é descartado e o comando falha). Funciona no Windows, macOS e Linux. Use `--check` para só ver o status.
+`setup-soundfont` (ou `python3 scripts/setup_soundfonts.py`) confere se o FluidSynth existe, procura um SoundFont e, se não achar, baixa o `MuseScore_General.sf2` (~216 MB, MIT) para `soundfonts/` e verifica o SHA-256 (se não bater, o arquivo é descartado e o comando falha). Funciona no Windows, macOS e Linux. Use `--check` para só ver o status e `--force` para baixar o MuseScore_General mesmo que já exista outro SoundFont, o que é comum no Linux: o pacote do FluidSynth traz um próprio, com som diferente do das demos.
 
 Instalar o FluidSynth:
 
 | Sistema | Comando |
 |---|---|
-| Windows | `winget install fluidsynth` (ou `choco install fluidsynth`). Se não entrar no PATH, defina `MUSIC_FORGE_FLUIDSYNTH=C:\caminho\fluidsynth.exe` |
+| Windows | Baixe o `.zip` `win10-x64-cpp11` das [versões oficiais](https://github.com/FluidSynth/fluidsynth/releases) e extraia em `%LOCALAPPDATA%`, onde o Music Forge o encontra (ou `choco install fluidsynth`). Se ficar em outra pasta, defina `MUSIC_FORGE_FLUIDSYNTH=C:\caminho\fluidsynth.exe` |
 | macOS | `brew install fluid-synth` |
-| Linux (Debian/Ubuntu) | `sudo apt-get install fluidsynth` |
+| Linux (Debian/Ubuntu) | `sudo apt-get install --no-install-recommends fluidsynth` |
 
 Onde o SoundFont é procurado, nesta ordem: campo `"soundfont"` da música, variável `MUSIC_FORGE_SOUNDFONT`, `soundfonts/` do projeto, `/usr/share/sounds/sf2`, `/usr/share/sounds/sf3`, `~/.music-forge/soundfonts/`. Entre vários, a preferência é MuseScore_General, depois GeneralUser GS, depois FluidR3_GM.
 
