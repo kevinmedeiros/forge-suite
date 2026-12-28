@@ -39,7 +39,7 @@ python3 -m asset_forge_3d build projects/dungeon_kit/generate_treasure_chest.py 
 This runs the full pipeline:
 1. Executes `build_asset() -> AssetModel`.
 2. Unwraps UVs & bakes the procedural texture atlas + all-direction contact AO.
-3. Validates geometry, UV bounds, triangle budget, and ground alignment (`min_y == 0`).
+3. Validates geometry, UV bounds, triangle budget, ground alignment (`min_y == 0`), and material/pattern names (a mistyped name is an error).
 4. Exports `out/<name>.glb` (and `out/<name>.rig.json` if rigged).
 5. Renders `out/<name>_turnaround.png` (4-angle studio review sheet).
 

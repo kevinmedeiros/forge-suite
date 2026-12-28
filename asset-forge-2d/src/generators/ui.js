@@ -278,9 +278,14 @@ function bar(w, h, opts) {
     }
   }
   if (opts.label) {
-    const scale = opts.labelScale || Math.max(1, Math.floor(ih / 8));
-    const m = font.measureText(opts.label, scale);
-    if (m.h <= ih + 2) font.drawText(c, opts.label, w / 2, Math.round((h - m.h) / 2), { scale, align: 'center', color: '#ffffff', outline: '#1a0a0a' });
+    let scale = opts.labelScale || Math.max(1, Math.floor(ih / 8));
+    let m = font.measureText(opts.label, scale);
+    // accents need room above/below the letters: use a smaller text if they would be cut off
+    const fits = () => m.above + m.h + m.below <= h;
+    while (!opts.labelScale && scale > 1 && !fits()) m = font.measureText(opts.label, --scale);
+    let y = Math.round((h - m.h) / 2);
+    if (fits()) y = clamp(y, m.above, h - m.h - m.below);
+    if (m.h <= ih + 2) font.drawText(c, opts.label, w / 2, y, { scale, align: 'center', color: '#ffffff', outline: '#1a0a0a' });
   }
   return c;
 }

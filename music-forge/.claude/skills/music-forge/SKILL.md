@@ -38,7 +38,7 @@ Se o FluidSynth não estiver instalado:
 1. Entender o pedido: clima, uso (menu, vila, exploração, batalha), estilo, loop ou não.
 2. Ver instrumentos: `python3 -m music_forge instruments`
 3. Criar ou editar `songs/<nome>.json`. Bons pontos de partida: `songs/dungeon_orchestral.json` (orquestral sombrio) e `songs/tavern_acoustic.json` (acústico, 3/4).
-4. Validar: `python3 -m music_forge validate songs/<nome>.json`. Corrigir todo `ERROR`; olhar avisos de clipping e de emenda.
+4. Validar: `python3 -m music_forge validate songs/<nome>.json`. Corrigir todo `ERROR`; olhar avisos de clipping, de emenda e de notas sem som (`notes make no sound`: a nota está fora do alcance do instrumento; trocar a oitava, a nota ou o instrumento).
 5. Renderizar: `python3 -m music_forge render songs/<nome>.json -o out/<nome>.wav --ogg`
 6. Informar caminho, duração e o que mudou, e pedir feedback de escuta.
 7. Aplicar o feedback mexendo em poucos parâmetros por vez e repetir 4–6.

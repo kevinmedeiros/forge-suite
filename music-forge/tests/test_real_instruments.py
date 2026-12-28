@@ -284,3 +284,77 @@ def test_extracted_windows_release_is_found_without_path(tmp_path, monkeypatch):
     monkeypatch.setenv("PATH", "")
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
     assert fluidsynth_path() == str(exe)
+
+
+@needs_sf
+def test_notes_the_instrument_cannot_play_are_reported():
+    silent_notes = 0
+    for inst in ("real:contrabass", "real:choir", "real:piano", "real:drums"):
+        for note in ("C3", "C6", "C8"):
+            res = render_song(song([{"instrument": inst, "notes": [[note, 0, 1]]}], bars=1))
+            silent = np.max(np.abs(res.audio)) < 1e-5
+            reported = [w for w in res.warnings if "no sound" in w]
+            assert bool(reported) == bool(silent), (inst, note, res.warnings)
+            silent_notes += silent
+    assert silent_notes, "at least C8 is outside the drum kit"
+
+
+@needs_sf
+def test_silent_note_warning_says_which_notes_and_track(tmp_path, capsys):
+    s = song([{"name": "ok", "instrument": "real:piano", "notes": [["C4", 0, 1]]},
+              {"name": "beat", "instrument": "real:drums", "notes": [["kick", 0, 1], ["C8", 1, 1], ["C8", 2, 1]]},
+              {"name": "off", "instrument": "real:drums", "mute": True, "notes": [["C8", 0, 1]]}])
+    warnings = render_song(s).warnings
+    assert len(warnings) == 1, warnings
+    assert warnings[0].startswith("track[1]") and "2 of 3 notes" in warnings[0] and "C8" in warnings[0]
+    assert "real:drums" in warnings[0]
+
+    from music_forge.cli import main
+    path = tmp_path / "beat.json"
+    path.write_text(json.dumps(s), encoding="utf-8")
+    assert main(["validate", str(path)]) == 0
+    assert warnings[0] in capsys.readouterr().out
+
+
+def tiny_soundfont(preset_zones, instrument_zones) -> bytes:
+    """A SoundFont with one preset (program 5, bank 0) and one instrument. A zone is a list of (generator, lo, hi)."""
+    def chunk(name, data):
+        return name + struct.pack("<I", len(data)) + data
+
+    def bags_and_gens(zones):
+        bags, gens = b"", b""
+        for zone in [*zones, []]:
+            bags += struct.pack("<HH", len(gens) // 4, 0)
+            gens += b"".join(struct.pack("<HBB", *g) for g in zone)
+        return bags, gens + bytes(4)
+
+    pbag, pgen = bags_and_gens(preset_zones)
+    ibag, igen = bags_and_gens(instrument_zones)
+    phdr = b"".join(struct.pack("<20sHHHIII", name, prog, 0, bag, 0, 0, 0)
+                    for name, prog, bag in ((b"tiny", 5, 0), (b"EOP", 0, len(preset_zones))))
+    inst = b"".join(struct.pack("<20sH", name, bag) for name, bag in ((b"tiny", 0), (b"EOI", len(instrument_zones))))
+    pdta = b"pdta" + b"".join(chunk(n, d) for n, d in (
+        (b"phdr", phdr), (b"pbag", pbag), (b"pmod", bytes(10)), (b"pgen", pgen), (b"inst", inst),
+        (b"ibag", ibag), (b"imod", bytes(10)), (b"igen", igen), (b"shdr", bytes(46))))
+    body = b"sfbk" + chunk(b"LIST", b"INFO" + chunk(b"ifil", struct.pack("<HH", 2, 1))) + \
+        chunk(b"LIST", b"sdta" + chunk(b"smpl", bytes(101)) + b"\0") + chunk(b"LIST", pdta)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def test_key_ranges_follow_the_soundfont_zones(tmp_path):
+    key, vel, use_instrument, use_sample = 43, 44, 41, 53
+    path = tmp_path / "tiny.sf2"
+    path.write_bytes(tiny_soundfont(
+        [[(key, 20, 90)], [(use_instrument, 0, 0)], [(key, 100, 110), (use_instrument, 0, 0)]],
+        [[(vel, 10, 127)], [(key, 0, 60), (use_sample, 0, 0)], [(key, 70, 127), (vel, 1, 50), (use_sample, 0, 0)]]))
+    # first zone = defaults for the others; preset and instrument ranges are intersected
+    assert sorted(soundfont.key_ranges(path, 5, 0)) == [(20, 60, 10, 127), (70, 90, 1, 50), (100, 110, 1, 50)]
+    assert soundfont.key_ranges(path, 6, 0) is None, "FluidSynth picks another preset, so nothing can be said"
+
+
+@pytest.mark.parametrize("content", [b"", b"RIFF\x04\0\0\0sfbk", b"RIFF\x04\0\0\0DLS ", None])
+def test_key_ranges_of_an_unreadable_file_are_unknown(tmp_path, content):
+    path = tmp_path / "odd.sf2"
+    whole = tiny_soundfont([[(41, 0, 0)]], [[(53, 0, 0)]])
+    path.write_bytes(whole[:-120] if content is None else content)
+    assert soundfont.key_ranges(path, 5, 0) is None

@@ -61,12 +61,15 @@ class PBRTextureBinding:
             )
 
 
+PATTERNS = ("solid", "stone", "wood", "metal", "gold", "slime", "dirt", "fabric")
+
+
 @dataclass
 class MaterialSpec:
     material_id: str
     base_color: str | Sequence[int | float] = "#8A8F99"
     secondary_color: str | Sequence[int | float] | None = None
-    pattern: str = "stone"  # solid | stone | wood | metal | gold | slime | dirt | fabric
+    pattern: str = "stone"  # one of PATTERNS
     noise_scale: float = 4.0
     noise_strength: float = 0.22
     octaves: int = 3

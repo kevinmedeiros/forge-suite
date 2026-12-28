@@ -144,6 +144,73 @@ def soundfont_problem(path: Path) -> str | None:
     return None
 
 
+# SoundFont 2.04 generators (section 8.1.2)
+_GEN_INSTRUMENT, _GEN_KEY_RANGE, _GEN_VEL_RANGE, _GEN_SAMPLE = 41, 43, 44, 53
+
+
+def _read_preset_tables(path: Path) -> dict[bytes, bytes]:
+    """The 'pdta' tables (presets, instruments and their zones), without reading the audio samples."""
+    with open(path, "rb") as f:
+        f.seek(12)
+        while len(head := f.read(8)) == 8:
+            name, size = struct.unpack("<4sI", head)
+            end = f.tell() + size + (size & 1)
+            if name == b"LIST" and f.read(4) == b"pdta":
+                data, pos, tables = f.read(size - 4), 0, {}
+                while pos + 8 <= len(data):
+                    name, size = struct.unpack_from("<4sI", data, pos)
+                    tables[name] = data[pos + 8:pos + 8 + size]
+                    pos += 8 + size + (size & 1)
+                return tables
+            f.seek(end)
+    raise ValueError("no preset tables")
+
+
+def _zones(bags: bytes, gens: bytes, first: int, last: int, target: int) -> list[tuple[int, int, int, int, int]]:
+    """(instrument or sample index, lowest key, highest key, lowest velocity, highest velocity) of each zone."""
+    keys, vels = (0, 127), (0, 127)
+    zones = []
+    for i in range(first, last):
+        (start,), (stop,) = struct.unpack_from("<H", bags, i * 4), struct.unpack_from("<H", bags, (i + 1) * 4)
+        zone_keys, zone_vels, index = keys, vels, None
+        for g in range(start, stop):
+            generator, lo, hi = struct.unpack_from("<HBB", gens, g * 4)
+            if generator == _GEN_KEY_RANGE:
+                zone_keys = (lo, hi)
+            elif generator == _GEN_VEL_RANGE:
+                zone_vels = (lo, hi)
+            elif generator == target:
+                index = lo | hi << 8
+        if index is not None:
+            zones.append((index, *zone_keys, *zone_vels))
+        elif i == first:  # a first zone without a target holds the defaults of the others
+            keys, vels = zone_keys, zone_vels
+    return zones
+
+
+def key_ranges(path: Path, program: int, bank: int) -> list[tuple[int, int, int, int]] | None:
+    """What a preset can play, as (lowest key, highest key, lowest velocity, highest velocity); a note outside every
+    range makes no sound. None when the file does not have that preset or cannot be read (e.g. a DLS bank)."""
+    try:
+        t = _read_preset_tables(path)
+        presets = [struct.unpack_from("<HHH", t[b"phdr"], pos + 20) for pos in range(0, len(t[b"phdr"]), 38)]
+        for (prog, bnk, bag), (_, _, next_bag) in zip(presets, presets[1:]):
+            if (prog, bnk) != (program, bank):
+                continue
+            ranges = []
+            for inst, *outer in _zones(t[b"pbag"], t[b"pgen"], bag, next_bag, _GEN_INSTRUMENT):
+                (first,), (last,) = (struct.unpack_from("<H", t[b"inst"], (inst + n) * 22 + 20) for n in (0, 1))
+                for _, *inner in _zones(t[b"ibag"], t[b"igen"], first, last, _GEN_SAMPLE):
+                    lo, hi = max(outer[0], inner[0]), min(outer[1], inner[1])
+                    vlo, vhi = max(outer[2], inner[2]), min(outer[3], inner[3])
+                    if lo <= hi and vlo <= vhi:
+                        ranges.append((lo, hi, vlo, vhi))
+            return ranges
+    except (struct.error, KeyError, ValueError, OSError):
+        pass
+    return None
+
+
 def is_real(inst: str) -> bool:
     low = inst.strip().lower()
     return low.startswith("real:") or low.startswith("gm:")

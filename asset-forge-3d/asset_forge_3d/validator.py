@@ -9,8 +9,8 @@ from pathlib import Path
 import numpy as np
 import trimesh
 
-from .builder import AssetModel
-from .textures import BakedTextureSet
+from .builder import AssetModel, Part
+from .textures import PATTERNS, BakedTextureSet
 
 
 @dataclass
@@ -177,12 +177,33 @@ def _validate_meshes(
     return ValidationReport(passed=len(errors) == 0, errors=errors, warnings=warnings, stats=stats)
 
 
+def _material_errors(model: AssetModel, parts: list[Part]) -> list[str]:
+    """Names that do not exist: baking would silently use the default material or the "dirt" pattern instead."""
+    users: dict[str, list[str]] = {}
+    for part in parts:
+        users.setdefault(part.material_id, []).append(part.name)
+
+    errors: list[str] = []
+    for mat_id, names in users.items():
+        spec = model.materials.get(mat_id)
+        if spec is None:
+            if mat_id != Part.material_id:  # parts created without a material_id use the default material on purpose
+                where = f"part '{names[0]}'" if len(names) == 1 else f"{len(names)} parts ('{names[0]}', ...)"
+                known = ", ".join(sorted(model.materials)) or "none"
+                errors.append(f"Material '{mat_id}' of {where} was never added to the model (materials: {known})")
+            continue
+        has_texture = spec.pbr_binding is not None and spec.pbr_binding.albedo_path is not None
+        if not has_texture and spec.pattern.lower() not in PATTERNS:
+            errors.append(f"Material '{mat_id}' has an unknown pattern '{spec.pattern}' (patterns: {', '.join(PATTERNS)})")
+    return errors
+
+
 def validate_model(
     model: AssetModel,
     baked: BakedTextureSet | None = None,
     config: ValidationConfig | None = None,
 ) -> ValidationReport:
-    """Validate an in-memory AssetModel (and optional BakedTextureSet UVs)."""
+    """Validate an in-memory AssetModel: geometry, material names and (optional) BakedTextureSet UVs."""
     cfg = config or ValidationConfig()
     flat = model.flatten_parts()
     uv_by_idx: dict[int, np.ndarray] = {}
@@ -190,7 +211,10 @@ def validate_model(
         for idx, bp in enumerate(baked.parts):
             uv_by_idx[idx] = bp.uvs
     items = [(part.name, mesh, uv_by_idx.get(idx)) for idx, (part, mesh) in enumerate(flat)]
-    return _validate_meshes(items, cfg)
+    report = _validate_meshes(items, cfg)
+    report.errors.extend(_material_errors(model, [part for part, _ in flat]))
+    report.passed = not report.errors
+    return report
 
 
 def validate_glb(

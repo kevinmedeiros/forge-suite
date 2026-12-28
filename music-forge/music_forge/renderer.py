@@ -15,9 +15,9 @@ from scipy import signal
 
 from .samples import render_sample, resolve_sample, sample_root_midi, sample_is_drum
 from .soundfont import (DRUM_DEFAULT_HIT, DRUM_HITS, find_default_soundfont, fluidsynth_path, is_real,
-                        resolve_real, build_midi, run_fluidsynth)
+                        key_ranges, resolve_real, build_midi, run_fluidsynth)
 from .synth import DRUM_PRESETS, render_synth
-from .theory import (MusicError, beats_per_bar, is_hit, is_rest, note_to_midi, parse_chord)
+from .theory import (MusicError, beats_per_bar, is_hit, is_rest, midi_to_note, note_to_midi, parse_chord)
 
 DEFAULT_SR = 44100
 TOP_KEYS = {"title", "description", "bpm", "time_signature", "bars", "loop", "master_volume",
@@ -496,6 +496,16 @@ def _render_sf_track(tr, kind, iname, events, song, song_dir, sr, loop_samples, 
     midi = build_midi([{"channel": channel, "bank": bank, "program": program,
                         "pan": int(round((pan + 1) * 63.5)), "notes": notes}], bpm, spb, tail_s=8.0)
     audio = run_fluidsynth(sf, midi, sr)
+    ranges = key_ranges(sf, program, bank)
+    if ranges is not None:
+        silent = [key for _, _, key, v in notes
+                  if not any(lo <= key <= hi and vlo <= v <= vhi for lo, hi, vlo, vhi in ranges)]
+        if silent:
+            names = ", ".join(midi_to_note(k) for k in sorted(set(silent)))
+            plays = f" (it plays {midi_to_note(min(r[0] for r in ranges))} to " \
+                    f"{midi_to_note(max(r[1] for r in ranges))})" if ranges else ""
+            warnings.append(f"track[{ti}]: {len(silent)} of {len(notes)} notes make no sound: {names} outside the range "
+                            f"of {tr['instrument']}{plays}")
     # keep loop body + tail; trim trailing silence in the tail
     if len(audio) < loop_samples:
         audio = np.concatenate([audio, np.zeros((loop_samples - len(audio), 2))])
