@@ -24,13 +24,14 @@ Pasta do framework: `music-forge/` (todos os comandos abaixo rodam dentro dela).
 
 ```bash
 python3 -m music_forge setup-soundfont --check   # status
-python3 -m music_forge setup-soundfont           # baixa MuseScore_General.sf2 (MIT) para soundfonts/ se faltar
+python3 -m music_forge setup-soundfont           # baixa MuseScore_General.sf2 (MIT) para soundfonts/ se não houver nenhum
+python3 -m music_forge setup-soundfont --force   # baixa mesmo que o sistema já tenha outro (comum no Linux)
 ```
 
 Se o FluidSynth não estiver instalado:
-- Windows: `winget install fluidsynth` (ou `choco install fluidsynth`); se não ficar no PATH, definir `MUSIC_FORGE_FLUIDSYNTH` com o caminho do `fluidsynth.exe`. No PowerShell, use `python` no lugar de `python3` se preciso.
+- Windows: baixar o `.zip` `win10-x64-cpp11` de https://github.com/FluidSynth/fluidsynth/releases e extrair em `%LOCALAPPDATA%` (ou `choco install fluidsynth`); se ficar em outra pasta, definir `MUSIC_FORGE_FLUIDSYNTH` com o caminho do `fluidsynth.exe`. No PowerShell, use `python` no lugar de `python3` se preciso.
 - macOS: `brew install fluid-synth`
-- Linux: `sudo apt-get install fluidsynth`
+- Linux: `sudo apt-get install --no-install-recommends fluidsynth`
 
 ## Fluxo
 

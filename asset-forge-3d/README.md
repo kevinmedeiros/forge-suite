@@ -21,10 +21,12 @@ Open-source procedural 3D modeling, UV unwrapping, procedural mesh texturing (wi
 ## Quickstart
 
 ### 1. Install dependencies
-Requires Python 3.10+ with `numpy`, `pillow`, `scipy`, and `trimesh`:
+Requires Python 3.10+ with `numpy`, `pillow`, `scipy`, and `trimesh`. The [main README](../README.md#quick-start) covers the whole suite; for this framework alone, in a virtual environment:
 
 ```bash
-pip install -e ".[dev]"
+python3 -m venv .venv
+source .venv/bin/activate    # Windows: .\.venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
 # or with uv:
 uv pip install numpy pillow scipy trimesh pytest
 ```

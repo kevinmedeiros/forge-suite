@@ -4,29 +4,7 @@ Thanks for your interest in improving forge-suite. Bug reports, fixes, new gener
 
 ## Development setup
 
-Requirements: Git, Python 3.10+, Node.js 18+, and FluidSynth for Music Forge's real instruments.
-
-```bash
-git clone https://github.com/kevinmedeiros/forge-suite.git
-cd forge-suite
-python -m pip install -r music-forge/requirements.txt trimesh pillow numpy scipy soundfile pytest
-```
-
-Install FluidSynth:
-
-| OS | Command |
-|---|---|
-| Windows | `winget install fluidsynth` |
-| macOS | `brew install fluid-synth` |
-| Debian/Ubuntu | `sudo apt-get install -y fluidsynth ffmpeg` |
-
-Then download the reference SoundFont (MuseScore_General.sf2, MIT, ~216 MB, not committed):
-
-```bash
-cd music-forge
-python -m music_forge setup-soundfont
-cd ..
-```
+Follow the [Quick start](README.md#quick-start) for your system: it creates the virtual environment, installs the Python packages (including pytest) and FluidSynth, and downloads the reference SoundFont (MuseScore_General.sf2, MIT, ~216 MB, not committed).
 
 Asset Forge 2D has no npm dependencies; Node.js 18+ is enough.
 
@@ -34,12 +12,12 @@ Asset Forge 2D has no npm dependencies; Node.js 18+ is enough.
 
 ```bash
 python -m pytest -q tests                     # 9 tests (repository scripts)
-(cd music-forge && python -m pytest -q)       # 73 tests
+(cd music-forge && python -m pytest -q)       # 75 tests
 (cd asset-forge-3d && python -m pytest -q)    # 22 tests
 (cd asset-forge-2d && npm test)               # 23 tests
 ```
 
-The same suites run in GitHub Actions on every push to `main` and on every pull request. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use `setup-soundfont` rather than another GM bank when checking results.
+The same suites run in GitHub Actions on every push to `main` and on every pull request. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use the one from `setup-soundfont --force` rather than another GM bank when checking results.
 
 ## Code style
 
