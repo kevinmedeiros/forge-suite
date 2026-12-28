@@ -25,4 +25,5 @@ Register every `material_id` on `model.add_material(MaterialSpec(...))` using th
 ## External PBR Texture Binding (Optional)
 If a specific art style requires an external tileable PBR image (e.g. from an image generator or CC0 library), bind it with `PBRTextureBinding(albedo_path=..., uv_tile=(2.0, 2.0))` on `MaterialSpec`.
 - It tiles cleanly over the mesh's 6-direction box UVs.
+- Only the albedo map is used: `roughness_path` and `normal_path` are not supported yet and only emit a warning. Set `roughness` and `metallic` on `MaterialSpec`.
 - **NEVER** front-project a 2D concept art illustration onto the mesh.
