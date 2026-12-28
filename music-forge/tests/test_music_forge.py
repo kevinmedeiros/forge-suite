@@ -92,6 +92,16 @@ def test_cli_validate_reports_each_warning_once(tmp_path):
     assert len(report["warnings"]) == len(set(report["warnings"]))
 
 
+def test_cli_module_runs_directly():
+    """`python -m music_forge.cli` must behave like `python -m music_forge`."""
+    def run(module):
+        return subprocess.run([sys.executable, "-m", module, "instruments", "--json"],
+                              cwd=ROOT, capture_output=True, text=True)
+    direct, package = run("music_forge.cli"), run("music_forge")
+    assert direct.returncode == 0, direct.stderr
+    assert direct.stdout == package.stdout
+
+
 def test_cli_instruments():
     r = subprocess.run([sys.executable, "-m", "music_forge", "instruments", "--json"],
                        cwd=ROOT, capture_output=True, text=True)
