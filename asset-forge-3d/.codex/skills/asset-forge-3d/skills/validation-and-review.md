@@ -7,6 +7,7 @@ Every asset script must pass both automated validation and visual turnaround ins
    ```bash
    python3 -m asset_forge_3d build projects/<kit>/generate_<asset>.py --out-dir out --tex-size 512
    ```
+   The build must end with `Validation: PASS`. Only this step can tell that a `material_id` was never added to the model or that a `pattern` does not exist: the exported `.glb` no longer has that information.
 2. **Validate the Exported `.glb`**:
    ```bash
    python3 -m asset_forge_3d validate out/<asset>.glb --max-tris 5000

@@ -13,6 +13,7 @@ from PIL import Image
 import pytest
 import trimesh
 
+from asset_forge_3d import textures
 from asset_forge_3d import (
     AssetModel,
     ContactAOConfig,
@@ -526,3 +527,60 @@ def test_dungeon_kit_lineage_v1_to_v2():
     bones = {part.name: part.bone for part, _ in m2.flatten_parts()}
     assert bones["pauldron_plate"] == "arm_left"
     assert bones["pauldron_plate_mirror"] == "arm_right"
+
+
+def _two_material_model() -> AssetModel:
+    model = AssetModel("crate")
+    model.add_material(MaterialSpec("oak_wood", base_color="#7C4E2D", pattern="Wood"))
+    model.add_material(MaterialSpec("iron", base_color="#49505C", pattern="metal"))
+    model.root.add_box("body", size=(1.0, 0.5, 0.5), material_id="oak_wood", position=(0.0, 0.25, 0.0))
+    model.root.add_box("band", size=(0.1, 0.5, 0.52), material_id="iron", position=(0.0, 0.25, 0.0))
+    model.root.add_box("plain", size=(0.1, 0.1, 0.1), position=(0.8, 0.05, 0.0))
+    return model
+
+
+def test_validation_accepts_known_materials_and_the_default_one():
+    model = _two_material_model()
+    model.add_material(MaterialSpec("never_used", pattern="wod"))
+    assert validate_model(model).errors == []
+
+
+def test_validation_reports_a_material_that_was_never_added():
+    model = _two_material_model()
+    for i in range(5):
+        model.root.add_box(f"leg_{i}", size=(0.1, 0.1, 0.1), material_id="oak", position=(i * 0.2, 0.05, 0.0))
+    report = validate_model(model)
+    assert not report.passed
+    assert len(report.errors) == 1, "one message per material, not per part"
+    assert "'oak'" in report.errors[0] and "leg_0" in report.errors[0] and "5 parts" in report.errors[0]
+    assert "iron, oak_wood" in report.errors[0], "it lists the materials that exist"
+
+
+def test_validation_reports_an_unknown_pattern():
+    model = _two_material_model()
+    model.materials["oak_wood"].pattern = "wod"
+    report = validate_model(model)
+    assert not report.passed
+    assert len(report.errors) == 1
+    assert "'oak_wood'" in report.errors[0] and "'wod'" in report.errors[0]
+    for pattern in ("solid", "stone", "wood", "metal", "gold", "slime", "dirt", "fabric"):
+        assert pattern in report.errors[0]
+
+    # an external texture replaces the pattern, so its name does not matter
+    model.materials["oak_wood"].pbr_binding = PBRTextureBinding(albedo_path="oak.png")
+    assert validate_model(model).errors == []
+
+
+def test_every_listed_pattern_has_its_own_look():
+    rng = np.random.default_rng(0)
+    pos = rng.uniform(-1.0, 1.0, (400, 3))
+    normal = np.tile([0.0, 1.0, 0.0], (400, 1))
+    looks = {}
+    for pattern in textures.PATTERNS:
+        spec = MaterialSpec("m", base_color="#7C4E2D", pattern=pattern)
+        looks[pattern] = textures._evaluate_material(spec, pos, normal, np.zeros(400), np.array([[-1.0] * 3, [1.0] * 3]))
+    assert np.array_equal(looks.pop("gold"), looks["metal"])
+    names = sorted(looks)
+    for i, a in enumerate(names):
+        for b in names[i + 1:]:
+            assert not np.allclose(looks[a], looks[b]), (a, b)
