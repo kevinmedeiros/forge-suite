@@ -115,25 +115,27 @@ def build_asset() -> AssetModel:
                 position=(0.0, py, sz * 0.295),
             )
 
-    # 2. Arched vaulted barrel lid (extruded along X)
-    lid = root.add_group("chest_lid", position=(0.0, 0.50, 0.0))
+    # 2. Arched vaulted barrel lid (extruded along X). The pivot is the back hinge, so rotating the
+    # "chest_lid" node around X in the engine opens it (negative angles).
+    lid = root.add_group("chest_lid", position=(0.0, 0.50, 0.0), pivot=(0.0, 0.0, -0.34))
     lid_profile = _arch_lid_profile(half_w=0.315, base_h=0.05, arch_h=0.24, steps=10)
     lid.add_extrude_polygon("lid_wood", points_2d=lid_profile, depth=1.04, axis="x", material_id="oak_wood")
 
     # 3. Forged iron straps wrapping base & lid (left, center-left, center-right, right)
     straps = root.add_group("iron_straps")
-    band_profile = _arch_lid_profile(half_w=0.332, base_h=0.05, arch_h=0.258, steps=10)
+    # The bands reach 5 mm below the lid wood: on the same plane they would flicker once the lid is open
+    band_profile = _arch_lid_profile(half_w=0.332, base_h=0.055, arch_h=0.258, steps=10)
     for idx, bx in enumerate((-0.47, -0.18, 0.18, 0.47)):
         # Lower vertical band around chest body
         straps.add_box(f"lower_band_{idx}", size=(0.075, 0.48, 0.65), bevel=0.008, material_id="forged_iron", position=(bx, 0.28, 0.0))
-        # Upper arched band over barrel lid
-        straps.add_extrude_polygon(
+        # Upper arched band over barrel lid (moves with the lid)
+        lid.add_extrude_polygon(
             f"lid_band_{idx}",
             points_2d=band_profile,
             depth=0.08,
             axis="x",
             material_id="forged_iron",
-            position=(bx, 0.50, 0.0),
+            position=(bx, -0.005, 0.0),
         )
 
     # Horizontal rim collar between body and lid
