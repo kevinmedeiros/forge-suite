@@ -204,7 +204,7 @@ def test_corrupt_soundfont_is_an_error(tmp_path, monkeypatch, content, reason):
 
 @pytest.mark.skipif(not fluidsynth_path(), reason="FluidSynth is not installed")
 def test_soundfont_that_fluidsynth_cannot_load_is_an_error(tmp_path):
-    """FluidSynth exits 0 and renders with another SoundFont (or silence) when the requested one fails to load."""
+    """Older FluidSynth versions exit 0 and render with another SoundFont, or silence; newer ones exit 1."""
     bad = tmp_path / "bad.sf2"
     bad.write_bytes(riff_soundfont(b"junk" * 1000))
     s = song([{"instrument": "real:piano", "notes": [["C4", 0, 1]]}], soundfont=str(bad))
