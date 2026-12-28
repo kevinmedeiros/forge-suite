@@ -34,7 +34,7 @@ Asset Forge 2D has no npm dependencies; Node.js 18+ is enough.
 
 ```bash
 python -m pytest -q tests                     # 9 tests (repository scripts)
-(cd music-forge && python -m pytest -q)       # 69 tests
+(cd music-forge && python -m pytest -q)       # 73 tests
 (cd asset-forge-3d && python -m pytest -q)    # 22 tests
 (cd asset-forge-2d && npm test)               # 23 tests
 ```

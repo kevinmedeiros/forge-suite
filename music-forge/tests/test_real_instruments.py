@@ -21,7 +21,7 @@ from music_forge.theory import MusicError  # noqa: E402
 
 needs_sf = pytest.mark.skipif(not fluidsynth_path() or find_default_soundfont() is None,
                               reason="FluidSynth or a SoundFont is not installed (run setup-soundfont)")
-REAL_DEMOS = [ROOT / "songs" / "dungeon_orchestral.json", ROOT / "songs" / "tavern_acoustic.json"]
+REAL_DEMOS = [ROOT / "songs" / f"{name}.json" for name in ("dungeon_orchestral", "tavern_acoustic", "crowns_of_twilight")]
 
 
 def song(tracks, **kw):

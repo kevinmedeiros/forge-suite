@@ -117,6 +117,7 @@ Com `loop: true`, cada trilha (inclusive as do FluidSynth) é renderizada além 
 |---|---|---|
 | `songs/dungeon_orchestral.json` | reais: cello, strings, choir, harp, flute, french_horn, timpani, contrabass; Ré menor, 72 BPM | 26.667 s |
 | `songs/tavern_acoustic.json` | reais: nylon_guitar, flute, harp, strings, acoustic_bass, tambourine/shaker; Sol maior, 3/4, 108 BPM | 26.667 s |
+| `songs/crowns_of_twilight.json` | reais: harp, flute, english_horn, french_horn, violin, strings, cello, contrabass, choir, timpani, tubular_bells, orchestra_drums; fantasia melancólica em Ré menor, 70 BPM | 109.714 s |
 | `songs/dungeon_loop.json`, `songs/battle_theme.json` | versões antigas com samples sintetizados e chiptune (referência) | 25.263 s / 12.800 s |
 
 ## Estrutura
