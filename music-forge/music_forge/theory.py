@@ -5,6 +5,7 @@ import re
 
 NOTE_RE = re.compile(r"^([A-Ga-g])([#b]?)(-?\d)$")
 _SEMITONES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_NOTE_NAMES = ("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
 
 CHORD_QUALITIES = {
     "": [0, 4, 7],
@@ -72,6 +73,11 @@ def note_to_midi(name: str) -> int:
     if not 0 <= midi <= 127:
         raise MusicError(f"pitch out of MIDI range: {name}")
     return midi
+
+
+def midi_to_note(midi: int) -> str:
+    """60 -> 'C4', 63 -> 'D#4'."""
+    return f"{_NOTE_NAMES[midi % 12]}{midi // 12 - 1}"
 
 
 def midi_to_freq(midi: float) -> float:

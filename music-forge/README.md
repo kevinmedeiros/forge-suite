@@ -36,7 +36,7 @@ Licença do SoundFont: MuseScore_General.sf2 é MIT (baseado no FluidR3, também
 
 ```bash
 python3 -m music_forge instruments                                          # real:*, nomes de bateria, synths, samples
-python3 -m music_forge validate songs/dungeon_orchestral.json               # schema, SoundFont, clipping, loop, emenda
+python3 -m music_forge validate songs/dungeon_orchestral.json               # schema, SoundFont, notas sem som, clipping, loop, emenda
 python3 -m music_forge render songs/dungeon_orchestral.json -o out/dungeon_orchestral.wav --ogg
 python3 -m music_forge render songs/tavern_acoustic.json -o out/tavern_acoustic.wav --ogg
 python3 -m pytest -q
