@@ -19,6 +19,9 @@
 
 ## Hierarchy, Pivots & Mirroring
 - Group logical sub-assemblies with `root.add_group("name", position=..., rotation_deg=..., pivot=...)`.
+- Each group is exported as a `.glb` node with the same name and its origin on `pivot`. Put everything that moves together in one group and place the pivot on the joint (hinge, shoulder, wheel axle), so the engine can animate it by rotating the node.
+- An empty group is exported as an attachment point (weapon hand, muzzle, gem socket).
+- For static props with many groups, build with `--merge-by-material` to write one mesh per material and save draw calls. Nothing can be animated separately in that file.
 - For symmetric limbs, pauldrons, handles, or brackets, build **one side only** (left `-X`) and mirror it with `mirror_x()`:
   ```python
   root.children.append(pauldron_l.mirror_x("pauldron_right"))

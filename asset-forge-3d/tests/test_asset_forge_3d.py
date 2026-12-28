@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import struct
 import sys
 import warnings
 from pathlib import Path
@@ -286,6 +288,179 @@ def test_glb_export_reload_obj_and_turnaround_preview(tmp_path: Path):
     assert img.width > 500 and img.height > 500
     arr = np.asarray(img)
     assert arr.std() > 10.0, "Turnaround PNG appears blank"
+
+
+def _glb_nodes(path: Path) -> dict[str, dict]:
+    """Nodes of a .glb by name, each with its parent name and its world matrix."""
+    raw = Path(path).read_bytes()
+    size = struct.unpack("<I", raw[12:16])[0]
+    nodes = json.loads(raw[20:20 + size])["nodes"]
+    out: dict[str, dict] = {}
+
+    def visit(index: int, parent: str | None, world: np.ndarray) -> None:
+        node = nodes[index]
+        world = world @ np.array(node.get("matrix", np.eye(4).ravel()), dtype=float).reshape(4, 4).T
+        assert node["name"] not in out, f"duplicate node name {node['name']}"
+        name = node["name"]
+        if name == "world" and parent is None:
+            name = None  # trimesh 4.x wraps the scene in a "world" node, newer versions do not
+        else:
+            out[name] = {"parent": parent, "world": world, "mesh": node.get("mesh")}
+        for child in node.get("children", []):
+            visit(child, name, world)
+
+    children = {c for n in nodes for c in n.get("children", [])}
+    for i in range(len(nodes)):
+        if i not in children:
+            visit(i, None, np.eye(4))
+    return out
+
+
+def _world_triangles(path: Path) -> np.ndarray:
+    """All triangles in world space, winding included, in an order that does not depend on the node layout."""
+    scene = trimesh.load(str(path), force="scene")
+    tris = []
+    for node in scene.graph.nodes_geometry:
+        T, geom = scene.graph[node]
+        mesh = scene.geometry[geom].copy()
+        mesh.apply_transform(T)
+        tris.append(mesh.triangles)
+    tris = np.round(np.vstack(tris), 4) + 0.0
+    rolled = [min(tuple(np.roll(t, k, axis=0).ravel()) for k in range(3)) for t in tris]
+    return np.array(sorted(rolled))
+
+
+def _hinged_model() -> AssetModel:
+    model = AssetModel("crate")
+    model.add_material(MaterialSpec("wood", base_color="#7C4E2D", pattern="wood"))
+    model.add_material(MaterialSpec("iron", base_color="#49505C", pattern="metal", metallic=0.85))
+    body = model.root.add_group("body")
+    body.add_box("core", size=(1.0, 0.5, 0.6), material_id="wood", position=(0.0, 0.25, 0.0))
+    lid = model.root.add_group("lid", position=(0.0, 0.5, 0.0), rotation_deg=(-20.0, 0.0, 0.0),
+                               scale=(1.0, 1.2, 1.0), pivot=(0.0, 0.0, -0.3))
+    lid.add_box("lid_wood", size=(1.0, 0.1, 0.6), material_id="wood", position=(0.0, 0.05, 0.0))
+    lid.add_box("lid_band", size=(0.1, 0.12, 0.62), material_id="iron", position=(0.0, 0.05, 0.0))
+    handle = lid.add_group("handle", position=(0.1, 0.05, 0.3), rotation_deg=(0.0, 35.0, 0.0), pivot=(0.02, 0.0, 0.0))
+    handle.add_box("grip", size=(0.2, 0.04, 0.05), material_id="iron")
+    lid.add_group("gem_socket", position=(0.0, 0.1, 0.2))
+    side = model.root.add_group("side_left", position=(-0.55, 0.2, 0.0), rotation_deg=(0.0, 0.0, 15.0))
+    side.add_group("ring", position=(-0.02, 0.0, 0.05)).add_box("ring_box", size=(0.05, 0.1, 0.1), material_id="iron")
+    model.root.children.append(side.mirror_x("side_right"))
+    flipped = model.root.add_group("flipped", position=(0.0, 0.3, 0.35), scale=(-1.0, 1.0, 1.0))
+    flipped.add_tapered_box("wedge", bottom_size=(0.3, 0.1), top_size=(0.1, 0.05), height=0.1, material_id="iron")
+    model.align_to_ground()
+    model.center_xz()
+    return model
+
+
+def test_glb_keeps_groups_as_nodes_with_pivots(tmp_path: Path):
+    model = _hinged_model()
+    baked = bake_model_textures(model, atlas_size=128)
+    nodes = _glb_nodes(export_glb(model, baked, tmp_path / "crate.glb"))
+
+    # the model node stays at the origin, so moving it in an engine keeps the ground alignment
+    assert nodes["crate"]["parent"] is None
+    assert np.allclose(nodes["crate"]["world"], np.eye(4))
+    assert nodes["root"]["parent"] == "crate"
+    assert nodes["body"]["parent"] == nodes["lid"]["parent"] == "root"
+    assert nodes["handle"]["parent"] == "lid"
+
+    # meshes hang from their group, one per material
+    assert {n for n, d in nodes.items() if d["parent"] == "lid"} == {"lid_wood", "lid_iron", "handle", "gem_socket"}
+    assert nodes["lid"]["mesh"] is None and nodes["lid_wood"]["mesh"] is not None
+
+    # groups without parts survive as attachment points
+    assert nodes["gem_socket"]["mesh"] is None
+
+    # mirroring repeats child names; node names must stay unique
+    assert nodes["ring"]["parent"] == "side_left" and nodes["ring_2"]["parent"] == "side_right"
+
+    # each node sits on the pivot of its group
+    lid = next(g for g in model.root.children if g.name == "lid")
+    handle = lid.children[0]
+    lid_world = model.root.local_matrix() @ lid.local_matrix()
+    assert np.allclose(nodes["lid"]["world"][:3, 3], (lid_world @ [*lid.pivot, 1.0])[:3])
+    handle_world = lid_world @ handle.local_matrix()
+    assert np.allclose(nodes["handle"]["world"][:3, 3], (handle_world @ [*handle.pivot, 1.0])[:3])
+
+
+def test_glb_hierarchy_does_not_move_geometry(tmp_path: Path):
+    model = _hinged_model()
+    baked = bake_model_textures(model, atlas_size=128)
+    split = export_glb(model, baked, tmp_path / "split.glb")
+    merged = export_glb(model, baked, tmp_path / "merged.glb", merge_by_material=True)
+    assert np.allclose(_world_triangles(split), _world_triangles(merged), atol=2e-4)
+
+    # merged files keep the flat layout: one node per material and nothing else
+    assert list(_glb_nodes(merged)) == ["crate_wood", "crate_iron"]
+    assert all(np.allclose(n["world"], np.eye(4)) for n in _glb_nodes(merged).values())
+
+    # same input, same bytes
+    again = export_glb(_hinged_model(), baked, tmp_path / "again.glb")
+    assert again.read_bytes() == split.read_bytes()
+
+
+def test_glb_export_rejects_a_model_changed_after_baking(tmp_path: Path):
+    model = _hinged_model()
+    baked = bake_model_textures(model, atlas_size=128)
+    model.root.add_box("late", size=(0.1, 0.1, 0.1), material_id="iron")
+    with pytest.raises(ValueError, match="bake_model_textures"):
+        export_glb(model, baked, tmp_path / "stale.glb")
+
+
+def test_treasure_chest_lid_opens_on_its_hinge(tmp_path: Path):
+    kit_dir = str(Path(__file__).resolve().parent.parent / "projects" / "dungeon_kit")
+    if kit_dir not in sys.path:
+        sys.path.insert(0, kit_dir)
+    import generate_treasure_chest as chest_mod
+
+    model = chest_mod.build_asset()
+    path = export_glb(model, bake_model_textures(model, atlas_size=128), tmp_path / "chest.glb")
+    scene = trimesh.load(str(path), force="scene")
+
+    def bounds_of(group: str) -> np.ndarray:
+        nodes = [n for n in scene.graph.nodes_geometry if scene.graph.transforms.parents[n] == group]
+        assert nodes, f"no meshes under {group}"
+        pts = [trimesh.transform_points(scene.geometry[scene.graph[n][1]].vertices, scene.graph[n][0]) for n in nodes]
+        return np.array([np.vstack(pts).min(axis=0), np.vstack(pts).max(axis=0)])
+
+    # the underside becomes visible, so wood and iron must not share a plane there
+    lid_parts = {p.name: p.mesh.bounds[0][1] for g in model.root.children if g.name == "chest_lid" for p in g.parts}
+    assert all(y < lid_parts["lid_wood"] - 0.002 for name, y in lid_parts.items() if name.startswith("lid_band"))
+
+    hinge = scene.graph["chest_lid"][0][:3, 3]
+    closed_lid, closed_body = bounds_of("chest_lid"), bounds_of("chest_body")
+    assert hinge[2] < closed_body[0][2], "the hinge must be behind the body"
+
+    edge = scene.graph.transforms.edge_data[(scene.graph.transforms.parents["chest_lid"], "chest_lid")]["matrix"]
+    turn = trimesh.transformations.rotation_matrix(np.radians(-90.0), [1, 0, 0])
+    scene.graph.update("chest_lid", scene.graph.transforms.parents["chest_lid"], matrix=edge @ turn)
+    open_lid = bounds_of("chest_lid")
+
+    assert np.allclose(bounds_of("chest_body"), closed_body)
+    # wood and iron bands swing together: the whole lid ends up behind the hinge line
+    assert open_lid[1][2] <= hinge[2] + 0.05
+    assert open_lid[1][1] > closed_lid[1][1] + 0.2
+
+
+def test_cli_build_merge_by_material(tmp_path: Path):
+    from asset_forge_3d.__main__ import main
+
+    script = tmp_path / "generate_two.py"
+    script.write_text(
+        "from asset_forge_3d import AssetModel, MaterialSpec\n"
+        "def build_asset():\n"
+        "    m = AssetModel('two')\n"
+        "    m.add_material(MaterialSpec('wood', base_color='#7C4E2D'))\n"
+        "    for i, name in enumerate(('a', 'b')):\n"
+        "        m.root.add_group(name).add_box(name, material_id='wood', position=(i * 2.0, 0.5, 0.0))\n"
+        "    return m\n"
+    )
+    args = ["build", str(script), "--tex-size", "128", "--no-preview", "--out-dir"]
+    assert main([*args, str(tmp_path / "split")]) == 0
+    assert main([*args, str(tmp_path / "merged"), "--merge-by-material"]) == 0
+    assert {"two", "root", "a", "b", "a_wood", "b_wood"} == set(_glb_nodes(tmp_path / "split" / "two.glb"))
+    assert ["two_wood"] == list(_glb_nodes(tmp_path / "merged" / "two.glb"))
 
 
 def test_dungeon_kit_lineage_v1_to_v2():
