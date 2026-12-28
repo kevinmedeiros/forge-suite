@@ -233,6 +233,7 @@ forge-suite/
   scripts/            install-skills.ps1 / install-skills.sh, sync_skills.py
   tests/              tests for the repository scripts
   docs/               related open-source projects
+  CHANGELOG.md        what each published version brings
 ```
 
 ## What is not in Git
