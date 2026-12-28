@@ -60,7 +60,7 @@
       else {
         if (s[0] === '#') s = s.slice(1);
         if (s.length === 3 || s.length === 4) s = s.split('').map((ch) => ch + ch).join('');
-        if (s.length !== 6 && s.length !== 8) throw new Error('Invalid color: ' + c);
+        if (!/^([0-9a-f]{6}|[0-9a-f]{8})$/.test(s)) throw new Error('Invalid color: ' + c + ' (expected #rgb, #rgba, #rrggbb or #rrggbbaa)');
         out = [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16), s.length === 8 ? parseInt(s.slice(6, 8), 16) : 255];
       }
     } else if (Array.isArray(c)) out = [Math.round(c[0]), Math.round(c[1]), Math.round(c[2]), c.length > 3 ? Math.round(c[3]) : 255];

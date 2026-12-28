@@ -430,8 +430,15 @@
         : Object.assign({ left: 4, right: 4, top: 4, bottom: 4 }, margins || {});
       const s = opts.scale || 1;
       dx = Math.round(dx); dy = Math.round(dy); dw = Math.round(dw); dh = Math.round(dh);
-      const dl = Math.min(Math.round(m.left * s), Math.floor(dw / 2)), dr = Math.min(Math.round(m.right * s), Math.floor(dw / 2));
-      const dt = Math.min(Math.round(m.top * s), Math.floor(dh / 2)), db = Math.min(Math.round(m.bottom * s), Math.floor(dh / 2));
+      const fit = (margin, size) => {
+        const full = Math.round(margin * s), len = Math.min(full, Math.floor(size / 2));
+        return { len, cut: len < full }; // cut: the panel is smaller than its margins, so they are cropped
+      };
+      const { len: dl, cut: cl } = fit(m.left, dw), { len: dr, cut: cr } = fit(m.right, dw);
+      const { len: dt, cut: ct } = fit(m.top, dh), { len: db, cut: cb } = fit(m.bottom, dh);
+      const cutX = [cl, false, cr], cutY = [ct, false, cb];
+      // a cropped right/bottom margin keeps its outer part, where the border is
+      const skipX = cr ? m.right - dr / s : 0, skipY = cb ? m.bottom - db / s : 0;
       const sw = src.width, sh = src.height;
       // source regions along x: [start, size]; dest regions: [start, size]
       const sxr = [[0, m.left], [m.left, sw - m.left - m.right], [sw - m.right, m.right]];
@@ -452,6 +459,8 @@
             px = rx === 1 ? ssx + ((x + 0.5) * ssw) / ddw - 0.5 : ssx + (x + 0.5) / s - 0.5;
             py = ry === 1 ? ssy + ((y + 0.5) * ssh) / ddh - 0.5 : ssy + (y + 0.5) / s - 0.5;
           }
+          if (cutX[rx]) px = ssx + (rx === 2 ? skipX : 0) + (x + 0.5) / s - 0.5;
+          if (cutY[ry]) py = ssy + (ry === 2 ? skipY : 0) + (y + 0.5) / s - 0.5;
           px = clamp(px, ssx, ssx + ssw - 1); py = clamp(py, ssy, ssy + ssh - 1);
           const c = sampleBilinearOrNearest(src, px, py, this.pixelMode || s !== 1 || opts.nearest);
           if (c[3] > 0) this.blendPixel(ddx + x, ddy + y, c, opts.alpha == null ? 1 : opts.alpha);
