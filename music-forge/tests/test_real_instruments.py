@@ -256,3 +256,31 @@ def test_setup_replaces_corrupt_installed_soundfont(tmp_path, monkeypatch, capsy
     assert "truncated" in capsys.readouterr().out
     assert run_setup(monkeypatch, tmp_path, good, good_sha) == 0
     assert installed.read_bytes() == good
+
+
+def test_setup_says_how_to_get_the_reference_soundfont(tmp_path, monkeypatch, capsys):
+    """Linux packages bring their own SoundFont, and then nothing is downloaded: that must not go unnoticed."""
+    good = riff_soundfont(b"good" * 100)
+    good_sha = hashlib.sha256(good).hexdigest()
+    folder = tmp_path / "soundfonts"
+    folder.mkdir()
+    (folder / "FluidR3_GM.sf2").write_bytes(riff_soundfont(b"other" * 100))
+
+    assert run_setup(monkeypatch, tmp_path, good, good_sha) == 0
+    out = capsys.readouterr().out
+    assert "FluidR3_GM.sf2" in out and "setup-soundfont --force" in out
+
+    assert run_setup(monkeypatch, tmp_path, good, good_sha, "--force") == 0
+    out = capsys.readouterr().out
+    assert "soundfont: OK" in out and "MuseScore_General.sf2" in out and "--force" not in out
+
+
+def test_extracted_windows_release_is_found_without_path(tmp_path, monkeypatch):
+    """The README tells Windows users to extract the official zip into %LOCALAPPDATA% and nothing else."""
+    exe = tmp_path / "fluidsynth-v2.6.4-win10-x64-cpp11" / "bin" / "fluidsynth.exe"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    monkeypatch.delenv("MUSIC_FORGE_FLUIDSYNTH", raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    assert fluidsynth_path() == str(exe)

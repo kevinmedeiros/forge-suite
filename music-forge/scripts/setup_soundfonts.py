@@ -35,8 +35,9 @@ SOUND_FONT = {
 
 FLUIDSYNTH_HELP = {
     "Windows": [
-        "winget install fluidsynth        (or: choco install fluidsynth)",
-        "If 'fluidsynth' is not on PATH, set MUSIC_FORGE_FLUIDSYNTH=C:\\path\\to\\fluidsynth.exe",
+        "Download the win10-x64-cpp11 .zip from https://github.com/FluidSynth/fluidsynth/releases",
+        "and extract it into %LOCALAPPDATA%, where Music Forge finds it (or: choco install fluidsynth).",
+        "If it is somewhere else, set MUSIC_FORGE_FLUIDSYNTH=C:\\path\\to\\fluidsynth.exe",
     ],
     "Darwin": ["brew install fluid-synth"],
     "Linux": ["sudo apt-get install fluidsynth     (Debian/Ubuntu)",
@@ -122,6 +123,10 @@ def main(argv=None) -> int:
             print(f"soundfont: INVALID ({sf}): {problem}")
     if sf and not problem:
         print(f"soundfont: OK ({sf})")
+        if sf.name != SOUND_FONT["name"]:
+            print(f"   The demos and tests use {SOUND_FONT['name']}, so this one sounds different. To download it "
+                  "(~216 MB):")
+            print("   python -m music_forge setup-soundfont --force")
     elif not sf:
         print("soundfont: NOT FOUND. Run without --check to download "
               f"{SOUND_FONT['name']} ({SOUND_FONT['license']}, ~216 MB) into {LOCAL_SOUNDFONTS_DIR}")
