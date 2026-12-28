@@ -36,13 +36,13 @@ jobs:
       SOUNDFONT: music-forge/soundfonts/MuseScore_General.sf2
       SOUNDFONT_SHA256: ee51d2c4b1525e70f19a45909c4fd7a2e26d91d115fa89dbf5a6bc413d8b9bf3
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
 
@@ -79,7 +79,7 @@ jobs:
       # One entry serves the three systems
       - name: Cache MuseScore_General SoundFont
         id: soundfont
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.SOUNDFONT }}
           key: musescore-general-sf2-${{ env.SOUNDFONT_SHA256 }}
