@@ -60,6 +60,7 @@ def _validate(args) -> int:
             errors.append(str(ex))
             res = None
         if res is not None:
+            warnings = list(res.warnings)  # already includes everything check_song reported
             sr = res.sample_rate
             bpm = float(song.get("bpm", 120))
             expected_s = int(song["bars"]) * beats_per_bar(song.get("time_signature", [4, 4])) * 60.0 / bpm
@@ -93,7 +94,7 @@ def _validate(args) -> int:
                                 f"{seam['typical_jump_p999']:.4f})")
             if peak == 0:
                 warnings.append("render is silent: check patterns/volumes")
-            report["warnings"] = res.warnings + warnings
+            report["warnings"] = warnings
     report["ok"] = not errors
     if args.json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
