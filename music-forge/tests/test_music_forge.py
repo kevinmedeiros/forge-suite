@@ -1,5 +1,4 @@
 import json
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -10,6 +9,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from music_forge import soundfont  # noqa: E402
 from music_forge.renderer import (check_song, load_song, render_song, seam_metrics, write_wav)  # noqa: E402
 from music_forge.samples import read_wav  # noqa: E402
 from music_forge.synth import SYNTH_PRESETS  # noqa: E402
@@ -232,10 +232,10 @@ def test_ogg_export_of_long_audio(tmp_path):
     assert (info.frames, info.samplerate, info.channels) == (90 * 44100, 44100, 2)
 
 
-def test_soundfont_missing_is_clear(tmp_path):
+def test_missing_fluidsynth_is_clear(tmp_path, monkeypatch):
     sf2 = tmp_path / "x.sf2"
     sf2.write_bytes(b"not really a soundfont")
     s = base_song(tracks=[{"instrument": "soundfont:" + str(sf2), "pattern": ["C4"]}])
-    if shutil.which("fluidsynth") is None:
-        with pytest.raises(MusicError, match="fluidsynth"):
-            render_song(s, tmp_path)
+    monkeypatch.setattr(soundfont, "fluidsynth_path", lambda: None)
+    with pytest.raises(MusicError, match="'fluidsynth' program, which is not installed"):
+        render_song(s, tmp_path)

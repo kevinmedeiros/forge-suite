@@ -37,6 +37,19 @@ jobs:
           cd music-forge
           ..\.venv\Scripts\python.exe -m music_forge setup-soundfont --check
           ..\.venv\Scripts\python.exe -m music_forge render songs/tavern_acoustic.json -o out/t.wav --ogg
+      - name: Folder names with accents
+        if: always()
+        shell: powershell
+        run: |
+          $u = "$env:RUNNER_TEMP\Jo" + [char]0xE3 + "o Concei" + [char]0xE7 + [char]0xE3 + "o"
+          New-Item -ItemType Directory "$u\tmp" | Out-Null
+          Copy-Item music-forge "$u\music-forge" -Recurse
+          $env:TEMP = "$u\tmp"; $env:TMP = "$u\tmp"
+          $py = "$PWD\.venv\Scripts\python.exe"
+          cd "$u\music-forge"
+          & $py -m music_forge setup-soundfont --check
+          & $py -m music_forge render songs/tavern_acoustic.json -o out/t.wav --ogg
+          "exit $LASTEXITCODE"
   macos:
     runs-on: macos-latest
     timeout-minutes: 20
