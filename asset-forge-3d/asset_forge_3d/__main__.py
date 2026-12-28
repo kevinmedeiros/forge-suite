@@ -54,7 +54,7 @@ def cmd_build(args: argparse.Namespace) -> int:
     val_cfg = ValidationConfig(max_triangles=args.max_tris, require_watertight=args.require_watertight)
     report = validate_model(model, baked=baked, config=val_cfg)
 
-    glb_path = export_glb(model, baked, out_dir / f"{model.name}.glb")
+    glb_path = export_glb(model, baked, out_dir / f"{model.name}.glb", merge_by_material=args.merge_by_material)
     print(f"GLB exported:      {glb_path}")
 
     if args.save_atlas:
@@ -107,6 +107,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_build.add_argument("--no-ao", action="store_true", help="Disable contact AO baking")
     p_build.add_argument("--no-preview", action="store_true", help="Skip 4-angle turnaround PNG")
     p_build.add_argument("--obj", action="store_true", help="Also export .obj + .mtl + .png")
+    p_build.add_argument("--merge-by-material", action="store_true", help="Drop the group hierarchy and write one mesh per material (static props)")
     p_build.add_argument("--save-atlas", action="store_true", help="Also save standalone albedo atlas PNG")
     p_build.add_argument("--require-watertight", action="store_true", help="Fail validation if any part is not watertight")
     p_build.set_defaults(func=cmd_build)

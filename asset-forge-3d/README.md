@@ -14,7 +14,7 @@ Open-source procedural 3D modeling, UV unwrapping, procedural mesh texturing (wi
   - Directional/vertical gradients and sharp convex edge wear highlights.
   - Optional external PBR texture binding (`PBRTextureBinding`) mapped cleanly onto box UVs (never front-projecting a flat concept image).
 - **Headless 4-Angle Turnaround Renderer**: Pure-NumPy z-buffered studio rasterizer outputs a 2×2 PNG contact sheet (`FRONT`, `SIDE`, `BACK`, `3/4 ISO`) on Linux, macOS, and Windows with no GPU or Blender required.
-- **Game-Ready Export**: Real glTF 2.0 binary (`.glb`) with embedded albedo atlas, per-material PBR `roughnessFactor` / `metallicFactor`, optional `.rig.json` skeleton sidecar, and optional `.obj` + `.mtl` + `.png`.
+- **Game-Ready Export**: Real glTF 2.0 binary (`.glb`) that keeps your groups as nodes with their pivots (open a lid, swing an arm), with embedded albedo atlas, per-material PBR `roughnessFactor` / `metallicFactor`, optional `.rig.json` skeleton sidecar, and optional `.obj` + `.mtl` + `.png`.
 
 ---
 
@@ -66,6 +66,7 @@ python3 -m asset_forge_3d build <script.py> [options]
   --no-ao                Disable contact AO baking
   --no-preview           Skip 4-angle turnaround PNG
   --obj                  Also export .obj + .mtl + albedo .png
+  --merge-by-material    Drop the group hierarchy and write one mesh per material
   --save-atlas           Also save standalone albedo atlas PNG
   --require-watertight   Fail validation if any part is not watertight
 
@@ -104,6 +105,19 @@ def build_asset() -> AssetModel:
     model.center_xz()
     return model
 ```
+
+### Groups become nodes in the `.glb`
+
+Every `add_group()` is exported as a node with the same name, nested the same way, with its origin on the group `pivot`. Its meshes hang below it, one per material (`chest_lid_oak_wood`, `chest_lid_forged_iron`). Rotate the node in the engine to animate it, for example with three.js:
+
+```js
+gltf.scene.getObjectByName('chest_lid').rotation.x = THREE.MathUtils.degToRad(-70); // opens the demo chest
+```
+
+- The top node has the model name and sits at the origin, so moving it keeps the ground alignment.
+- Groups without parts are kept too. Use them as attachment points.
+- Repeated names get a numeric suffix (`ring`, `ring_2`), because node names must be unique.
+- Each group costs one draw call per material it uses. For static props, `--merge-by-material` (or `export_glb(..., merge_by_material=True)`) writes one mesh per material instead.
 
 ### Available Primitives (`Group.add_*` & `make_*`)
 - `box(size, bevel)` & `tapered_box(bottom_size, top_size, height, bevel)`
