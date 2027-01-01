@@ -241,7 +241,7 @@ heroi.png: cannot be used
 - **look**: o acabamento. painted (padrão) é a pintura em miniatura, com luz suave. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
 - **outfit**: set veste o conjunto inteiro; head, chest, gloves, legs e boots trocam uma peça (ferro nas botas, couro no peito); "body" é sem a peça.
 - **sway**: quanto o cabelo solto balança: 1 é o padrão, 0 deixa parado, até 3. O rosto nunca se mexe com ele, e um capacete não balança.
-- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, e a magia do cast sai da ponta dela. Para decidir você mesmo, use "staff": true ou false.
+- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, com a ponta de baixo no chão; no golpe, na estocada e ao aparar, as duas mãos seguram o cabo. O forge afasta o cajado do tronco, das pernas e da roupa sozinho, com a largura de cada robe ou armadura, e a magia do cast sai da ponta dele. Para decidir você mesmo, use "staff": true ou false.
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
 - **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem tem escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
@@ -303,17 +303,41 @@ create() {
 }
 ~~~
 
-Nas camadas, diga qual entra em cada slot: heroi.layers = ["head_body", "chest_ferro", "item_espada"].
-
 ### Trocar equipamento com o jogo rodando
 
-Acrescente "layers" ao arquivo para receber cada peça de cada conjunto em folhas separadas, todas com o mesmo quadro:
+O personagem começa com a roupa do corpo, encontra uma peça e a veste no meio do passo. Para isso, acrescente "layers" ao arquivo: cada peça de cada conjunto e cada item sai em folhas próprias, com um **ícone** para o drop e para o inventário.
 
 ~~~json
-"layers": { "sets": ["ferro", "couro"], "items": ["espada", "capa"], "view": "rpg", "directions": 4 }
+"layers": { "sets": ["ferro", "couro"], "items": ["espada", "capa"], "view": "rpg", "directions": 4, "icons": 48 }
 ~~~
 
-layers.json lista as camadas e **order, a ordem de desenho em cada direção**. O jogo escolhe uma camada por slot e desenha nessa ordem. Com poucas combinações, prefira um render por combinação: fica exato. Nas camadas, perto de onde duas peças se encontram, alguns pixels podem ser diferentes do personagem gerado inteiro.
+O nome de cada peça é <slot>_<conjunto> ou item_<nome>: chest_ferro, boots_couro, item_espada. No jogo, o leitor de **engines/** faz o resto:
+
+~~~gdscript
+heroi.file = "res://arte/layers.json"          # começa com o corpo
+heroi.equip("ferro")                            # o conjunto inteiro
+var saiu := heroi.equip("chest_couro")          # uma peça; devolve a que saiu, para o inventário
+heroi.equip("espada")                           # um item
+heroi.unequip("chest")                          # tira: volta a roupa do corpo
+drop.texture = heroi.icon("chest_ferro")        # o ícone, no chão ou no inventário
+~~~
+
+Em Phaser os nomes são os mesmos. ForgeSprite.load(this, 'heroi', 'arte/layers.json', ['couro']) carrega só o corpo e o que já está vestido; o resto é carregado quando a peça é usada, e a antiga fica até a nova chegar.
+
+**Armadura nova depois que o jogo já existe.** Acrescente o conjunto em "sets" e gere só ele, com a mesma view, directions, animations e fps:
+
+~~~json
+"layers": { "name": "inverno", "sets": ["inverno"], "items": [], "body": false, "view": "rpg", "directions": 4 }
+~~~
+
+No jogo, heroi.add_pieces("res://arte/inverno.json") junta as peças novas às antigas (em Phaser, heroi.addPieces('inverno')). "layers" também aceita uma lista, para gerar vários arquivos de uma vez.
+
+- **O corpo muda com o que está nas mãos**: de mãos livres, com arma, com escudo ou com cajado, o personagem anda de outro jeito. O forge gera só os movimentos que mudam de verdade, e o leitor troca sozinho. Um cajado muda todos: se ninguém usa, deixe-o fora do arquivo. O primeiro escudo ou o primeiro cajado do personagem, ou um robe mais largo do que os conjuntos que já existem quando há cajado, pede todas as camadas de novo.
+- **Conjunto sem elmo**: o personagem continua com a própria cabeça e o próprio rosto.
+- **Exatidão**: cada peça é desenhada sobre o corpo, não sobre as outras. Perto de onde duas peças se encontram, de 1% a 3% dos pixels podem ter outra cor em relação ao personagem gerado inteiro. Com poucas combinações, prefira um render por combinação.
+- **Tempo**: cada peça é desenhada em todos os quadros. Comece com 2 direções e poucos movimentos, e gere tudo quando o visual estiver aprovado.
+
+Em outra engine: animations[movimento] tem frames, ms, loop, move, event e effects. layers[peça] tem slot, piece (o conjunto ou o item), icon e animations[movimento], com file, cell, anchor, columns e lines, **próprios de cada peça**: as folhas são tão pequenas quanto a peça. Escolha uma camada por slot e desenhe na ordem de order[direção], todas pelo mesmo anchor. Um nome com + no fim (cape+) é a folha over da mesma camada: a parte do item que passa na frente do corpo. Uma arma ou um escudo traz o próprio event e os próprios effects, que valem no lugar dos gerais. Uma arma ou um escudo tem também stance (weapon, staff ou shield): com espada e escudo, use o primeiro movimento que existir entre walk@weapon+shield, walk@weapon, walk@shield e walk.
 
 ### Em um script
 

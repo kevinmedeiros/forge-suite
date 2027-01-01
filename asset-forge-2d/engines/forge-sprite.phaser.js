@@ -5,20 +5,35 @@
 //
 // In update, hero.x += hero.groundSpeed().x * delta / 1000 (and y): with this speed the feet do not slide.
 // The position is the ground between the feet. Events: hit (the frame where a blow lands or a spell leaves), finished.
-// For layers.json, choose one layer for each slot: hero.layers = ['head_body', 'chest_iron', 'item_sword'].
+// With layers.json the equipment changes while the game runs; the movement goes on:
+//   ForgeSprite.load(this, 'hero', 'assets/layers.json', ['leather']);   // the body and what is worn first; the rest is loaded when it is put on
+//   hero.equip('iron');         // all the pieces of a set
+//   hero.equip('chest_iron');   // one piece; what was in its place is returned, for the inventory
+//   hero.equip('sword');        // an item
+//   hero.unequip('chest');      // the body shows again
+//   this.add.image(x, y, hero.icon('chest_iron'));
+//   hero.addPieces('winter');         // pieces of the same character that were made later, from another file that was loaded
 /* global Phaser */
 class ForgeSprite extends Phaser.GameObjects.Container {
-  /** Call it in preload: reads the JSON and then its sheets. */
-  static load(scene, key, url) {
-    const folder = url.slice(0, url.lastIndexOf('/') + 1);
+  /** Call it in preload: reads the JSON and then its sheets. pieces: for layers.json, the sets, pieces and items to load now (all of them when it is left out). */
+  static load(scene, key, url, pieces) {
     scene.load.json(key, url);
     scene.load.once('filecomplete-json-' + key, () => {
-      const sheet = ForgeSprite.sheet(scene, key);
-      for (const [name, a] of Object.entries(sheet.animations)) {
-        const files = sheet.layers ? Object.values(sheet.layers).map((l) => l.files[name]) : [a.file, a.effects];
-        for (const f of files) if (f) scene.load.spritesheet(key + '/' + f, folder + f, { frameWidth: a.cell[0], frameHeight: a.cell[1] });
+      const json = scene.cache.json.get(key), sheet = ForgeSprite.sheet(scene, key);
+      json.folder = url.slice(0, url.lastIndexOf('/') + 1);
+      for (const [id, l] of Object.entries(sheet.layers || {})) {
+        if (l.icon) scene.load.image(key + '/' + l.icon, json.folder + l.icon);
+        if (!pieces || ['body', ...pieces].some((p) => p === id || p === l.piece)) ForgeSprite.fetch(scene, key, Object.values(l.animations).flatMap((a) => [a, a.over, a.effects]));
       }
+      ForgeSprite.fetch(scene, key, Object.values(sheet.animations).flatMap((a) => (typeof a.effects === 'string' ? [a, Object.assign({}, a, { file: a.effects })] : [a, a.effects])));
     });
+  }
+
+  /** Ask for the sheets that are not here yet; says how many. */
+  static fetch(scene, key, sheets) {
+    const want = sheets.filter((a) => a && a.file && !scene.textures.exists(key + '/' + a.file));
+    for (const a of want) scene.load.spritesheet(key + '/' + a.file, scene.cache.json.get(key).folder + a.file, { frameWidth: a.cell[0], frameHeight: a.cell[1] });
+    return want.length;
   }
 
   /** An effect is one movement without directions. */
@@ -31,16 +46,19 @@ class ForgeSprite extends Phaser.GameObjects.Container {
     super(scene, x, y);
     this.key = key;
     this.sheet = ForgeSprite.sheet(scene, key);
+    this.layers = Object.fromEntries(Object.entries(this.sheet.layers || {}).map(([id, l]) => [id, Object.assign({ key }, l)]));
+    this.worn = {}; // the layer in each slot, for example { chest: 'chest_iron' }
+    this.shown = {}; // the same, but a piece that is still loading waits
     this.animation = Object.keys(this.sheet.animations)[0];
     this.direction = this.sheet.directions[0];
-    this.layers = [];
     this.frame = 0;
     this.time = 0;
     scene.add.existing(this);
     const tick = (now, delta) => this.advance(delta);
     scene.events.on('update', tick);
     this.once('destroy', () => scene.events.off('update', tick));
-    this.show();
+    for (const [id, l] of Object.entries(this.layers)) if (l.piece === 'body') this.worn[l.slot] = id;
+    this.dress();
   }
 
   /** Start a movement. The same loop goes on when only the direction changes. */
@@ -48,6 +66,58 @@ class ForgeSprite extends Phaser.GameObjects.Container {
     this.direction = direction;
     if (animation !== this.animation || !this.sheet.animations[animation].loop) { this.animation = animation; this.frame = 0; this.time = 0; }
     return this.show();
+  }
+
+  /** Put on a set, a piece or an item. Returns the pieces that came off. */
+  equip(what) {
+    const ids = Object.keys(this.layers).filter((id) => id === what || this.layers[id].piece === what), off = [];
+    if (!ids.length) throw new Error(this.key + ' has no piece "' + what + '"');
+    for (const id of ids) {
+      const { slot } = this.layers[id], old = this.worn[slot];
+      if (old && old !== id && this.layers[old].piece !== 'body') off.push(old);
+      this.worn[slot] = id;
+    }
+    this.dress();
+    return off;
+  }
+
+  /** Take off what is in a slot: head, chest, gloves, legs, boots, weapon, shield, hip, cape or hair. Returns its name, or null when there was nothing. */
+  unequip(slot) {
+    const old = this.worn[slot], body = slot + '_body';
+    if (this.layers[body]) this.worn[slot] = body; else delete this.worn[slot];
+    this.dress();
+    return old && this.layers[old].piece !== 'body' ? old : null;
+  }
+
+  /** More pieces for the same character, from another layers.json that was loaded and has the same directions and movements. */
+  addPieces(what) {
+    const more = ForgeSprite.sheet(this.scene, what), fits = (a, b) => b && a.frames === b.frames && a.ms === b.ms;
+    if (more.directions.join() !== this.sheet.directions.join() || Object.keys(more.animations).length !== Object.keys(this.sheet.animations).length || !Object.entries(this.sheet.animations).every(([n, a]) => fits(a, more.animations[n]))) throw new Error(what + ' does not fit ' + this.key + ': make both from the same character file, with the same directions, animations and fps');
+    for (const [id, l] of Object.entries(more.layers)) this.layers[id] = Object.assign({ key: what }, l);
+    return this;
+  }
+
+  /** The name of the texture with a piece alone, for a drop or the inventory. */
+  icon(id) { return this.layers[id].key + '/' + this.layers[id].icon; }
+
+  /** Show what is worn, as soon as its sheets are here. */
+  dress() {
+    let wait = 0;
+    for (const id of Object.values(this.worn)) { const l = this.layers[id]; wait += ForgeSprite.fetch(this.scene, l.key, Object.values(l.animations).flatMap((a) => [a, a.over, a.effects])); }
+    const ready = () => { this.shown = Object.assign({}, this.worn); if (this.scene) this.show(); };
+    if (wait) { this.scene.load.once('complete', ready); this.scene.load.start(); } else ready();
+  }
+
+  /** The name of the movement with these things in the hands: "walk@weapon+shield", "walk@weapon", "walk@shield" or "walk", the first that exists. */
+  pose() {
+    const held = ['weapon', 'shield'].filter((slot) => this.shown[slot]).map((slot) => this.layers[this.shown[slot]].stance);
+    return [held.join('+'), ...held].map((stance) => this.animation + '@' + stance).find((n) => this.sheet.animations[n]) || this.animation;
+  }
+
+  /** The effects or the event of this movement: a weapon or a shield can bring its own. */
+  own(what) {
+    const pose = this.pose(), l = Object.values(this.shown).map((id) => this.layers[id]).find((e) => e.animations[pose] && e.animations[pose][what]);
+    return l ? { key: l.key, value: l.animations[pose][what] } : { key: this.key, value: this.sheet.animations[pose][what] };
   }
 
   /** Pixels that the ground goes in a second in this movement and direction; zero when the figure stays in its place. */
@@ -64,18 +134,30 @@ class ForgeSprite extends Phaser.GameObjects.Container {
       if (this.frame + 1 >= a.frames && !a.loop) { this.time = -Infinity; this.emit('finished', this.animation); return; } // it stays in the last frame
       this.frame = (this.frame + 1) % a.frames;
       this.show();
-      if (a.event && this.frame === a.event.frame) { const p = a.event.points[this.direction]; this.emit('hit', this.x + p[0] * this.scaleX, this.y + p[1] * this.scaleY); }
+      const event = this.own('event').value;
+      if (event && this.frame === event.frame) { const p = event.points[this.direction]; this.emit('hit', this.x + p[0] * this.scaleX, this.y + p[1] * this.scaleY); }
     }
   }
 
+  /** What is drawn now, from back to front: [{ key, a }], a = { file, cell, anchor, columns, lines }. */
+  pictures() {
+    const s = this.sheet, glow = this.own('effects'), list = [];
+    if (!s.order) { const a = s.animations[this.animation]; return [{ key: this.key, a }].concat(a.effects ? { key: this.key, a: Object.assign({}, a, { file: a.effects }) } : []); }
+    const pose = this.pose();
+    for (const entry of s.order[this.direction]) { // "cape" is behind the body, "cape+" is the part of it before the body
+      const l = this.layers[this.shown[entry.replace('+', '')]], a = l && l.animations[pose];
+      if (a) list.push({ key: l.key, a: entry.endsWith('+') ? a.over : a });
+    }
+    return list.concat({ key: glow.key, a: glow.value }).filter((e) => e.a && e.a.file);
+  }
+
   show() {
-    const s = this.sheet, a = s.animations[this.animation], files = s.order
-      ? s.order[this.direction].flatMap((slot) => this.layers.filter((l) => s.layers[l].slot === slot).map((l) => s.layers[l].files[this.animation]))
-      : [a.file, a.effects];
-    const row = s.directions.indexOf(this.direction) * a.lines + Math.floor(this.frame / a.columns), number = row * a.columns + (this.frame % a.columns);
-    const shown = files.filter(Boolean);
-    while (this.list.length < shown.length) this.add(new Phaser.GameObjects.Image(this.scene, 0, 0, this.key + '/' + shown[0], 0));
-    this.list.forEach((image, i) => { image.setVisible(i < shown.length); if (i < shown.length) image.setTexture(this.key + '/' + shown[i], number).setDisplayOrigin(a.anchor[0], a.anchor[1]); });
+    const list = this.pictures(), turn = this.sheet.directions.indexOf(this.direction);
+    while (this.list.length < list.length) this.add(new Phaser.GameObjects.Image(this.scene, 0, 0, list[0].key + '/' + list[0].a.file, 0));
+    this.list.forEach((image, i) => {
+      image.setVisible(i < list.length);
+      if (i < list.length) { const { key, a } = list[i]; image.setTexture(key + '/' + a.file, (turn * a.lines + Math.floor(this.frame / a.columns)) * a.columns + (this.frame % a.columns)).setDisplayOrigin(a.anchor[0], a.anchor[1]); }
+    });
     return this;
   }
 }

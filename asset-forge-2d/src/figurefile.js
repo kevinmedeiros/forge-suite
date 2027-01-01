@@ -23,7 +23,7 @@ function readImage(file) {
   try { return png.decodePNG(buf); } catch (e) { throw new Error(file + ': ' + String(e.message).replace(/^decodePNG: /, '')); }
 }
 
-/** Read the file and its pictures: { spec for figure.create, render: [jobs], layers, preview }. Paths are relative to the file. */
+/** Read the file and its pictures: { spec for figure.create, render: [jobs], layers: [jobs], preview }. Paths are relative to the file. */
 function load(file) {
   let data;
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { throw new Error(file + ': ' + (e.code === 'ENOENT' ? 'file not found' : e.message)); }
@@ -43,9 +43,9 @@ function load(file) {
   const all = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v, k)])), spec = { body: sheet(data.body, 'body'), sets: all(data.sets, (v, k) => sheet(v, 'sets.' + k)), items: all(data.items, (v, k) => Object.assign({}, v, { image: image(v && v.image, 'items.' + k) })) };
   if (data.diagonal) spec.diagonal = image(data.diagonal, 'diagonal');
   for (const k of ['height', 'look', 'sway', 'motions', 'views']) if (data[k] !== undefined) spec[k] = data[k];
-  const render = data.render === undefined ? (data.layers ? [] : [{}]) : [].concat(data.render), names = render.map((r) => r.name || 'figure'), twice = names.find((n, i) => names.indexOf(n) !== i);
-  if (twice) throw new Error(path.basename(file) + ': two entries of render have the name "' + twice + '"');
-  return { spec, render, layers: data.layers === true ? {} : data.layers || null, preview: data.preview !== false };
+  const render = data.render === undefined ? (data.layers ? [] : [{}]) : [].concat(data.render), layers = data.layers ? [].concat(data.layers === true ? {} : data.layers) : [], names = render.map((r) => r.name || 'figure').concat(layers.map((l) => l.name || 'layers')), twice = names.find((n, i) => names.indexOf(n) !== i);
+  if (twice) throw new Error(path.basename(file) + ': two entries of render or layers have the name "' + twice + '"');
+  return { spec, render, layers, preview: data.preview !== false };
 }
 
 /** The movements of a render() one after the other, with their effects, as an animated PNG (Buffer). At most four directions. */
@@ -78,14 +78,14 @@ function preview(made, opts) {
 function build(file, write, log) {
   const job = load(file), char = figure.create(job.spec), say = log || (() => {}), size = (r) => r.manifest.directions.length + ' direction(s), ' + Object.values(r.manifest.animations).reduce((n, a) => n + a.frames, 0) + ' frames in each';
   for (const [name, list] of Object.entries(char.notes)) for (const p of list) say((p.level === 'warning' ? 'WARNING: ' : '') + 'sheet "' + name + '": ' + p.text + (p.fix ? ' ' + p.fix : ''));
-  const save = (r, info) => { for (const [name, canvas] of Object.entries(r.files)) write(name, canvas); write(info, r.manifest); for (const w of r.warnings) say('WARNING: ' + w); };
+  const save = (r, info) => { for (const [name, canvas] of Object.entries(r.files)) write(name, canvas); write(info, r.manifest); for (const w of r.warnings) say('WARNING: ' + w); for (const n of r.notes || []) say(info.replace(/\.json$/, '') + ': ' + n); };
   for (const o of job.render) {
     const name = o.name || 'figure', r = char.render(o);
     save(r, name + '.json');
     if (job.preview) write(name + '_preview.png', preview(r));
     say(name + ': ' + size(r));
   }
-  if (job.layers) { const r = char.layers(Object.assign({ name: 'layer' }, job.layers)); save(r, 'layers.json'); say('layers: ' + Object.keys(r.manifest.layers).length + ' layers, ' + size(r)); }
+  for (const o of job.layers) { const name = o.name || 'layers', r = char.layers(Object.assign({}, o, { name })); save(r, name + '.json'); say(name + ': ' + Object.keys(r.manifest.layers).length + ' pieces, ' + size(r)); }
 }
 
 module.exports = { load, build, preview, readImage };

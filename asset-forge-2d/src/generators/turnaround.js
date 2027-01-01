@@ -328,9 +328,9 @@ function plate(s) {
 
 // ---------- skeleton ----------
 
-const BONES = ['hips', 'chest', 'head', 'upper.L', 'upper.R', 'fore.L', 'fore.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R'];
+const BONES = ['hips', 'chest', 'head', 'upper.L', 'upper.R', 'fore.L', 'fore.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R', 'tool'];
 const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
-const REST = { y: 0, pitch: 0, turn: 0, root: [0, 0, 0], hips: [0, 0, 0], footL: null, footR: null, spine: [0, 0, 0], head: [0, 0, 0], armR: [0, 12, 0, 0], armL: [0, 12, 0, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], handR: [0, 0, 0], handL: [0, 0, 0], blade: null, stretch: 1, track: 1 };
+const REST = { y: 0, pitch: 0, turn: 0, root: [0, 0, 0], hips: [0, 0, 0], footL: null, footR: null, spine: [0, 0, 0], head: [0, 0, 0], armR: [0, 12, 0, 0], armL: [0, 12, 0, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], handR: [0, 0, 0], handL: [0, 0, 0], blade: null, hold: null, butt: 1, end: [0, 0, 0], plant: 0, left: [0, -0.7], elbow: [0, 0], tool: 0, girth: null, stretch: 1, track: 1 };
 
 /** Shortest turn that takes "down" to the direction d. */
 function toward(d) {
@@ -345,11 +345,91 @@ function facing(d, x) {
   return [X[0], y[0], z[0], X[1], y[1], z[1], X[2], y[2], z[2]];
 }
 
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (v) => { const l = Math.hypot(...v) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }, far3 = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const across = (v, n) => unit(far3(v, n, -dot(v, n))); // the part of v that is at a right angle to n
+/** A turn between two turns. */
+function between(a, b, w) {
+  if (w <= 0) return a; if (w >= 1) return b;
+  const m = a.map((v, i) => lerp(v, b[i], w)), y = unit([m[1], m[4], m[7]]), x = across([m[0], m[3], m[6]], y), z = cross(x, y);
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
+
+/**
+ * Two bones that go from a place to another: the directions of both, and the axis of the joint between them. pole: to which side that joint points.
+ * They never get longer: near the limit they get straight softly, or the joint would snap.
+ */
+function reach(from, to, l1, l2, pole) {
+  let d = sub(to, from), l = Math.hypot(...d);
+  const far = (l1 + l2) * 0.998, near = (l1 + l2) * 0.972;
+  if (l > near) { const to1 = near + (far - near) * (1 - Math.exp((near - l) / (far - near))); d = d.map((v) => (v * to1) / l); l = to1; }
+  const up = d.map((v) => -v / l), X0 = cross(up, pole), m = Math.hypot(...X0) || 1, X = X0.map((v) => v / m), ahead = cross(X, up), c1 = clamp((l1 * l1 + l * l - l2 * l2) / (2 * l1 * l), -1, 1), s1 = Math.sqrt(1 - c1 * c1);
+  const bone1 = d.map((v, i) => (v / l) * l1 * c1 + ahead[i] * l1 * s1);
+  return { bone1, bone2: sub(d, bone1), X };
+}
+
+/**
+ * A long weapon has a place of its own, and the arms go to it. Returns { P: place of the right hand, Q: its lower end, d: where the weapon points }.
+ * hold: [to the left, up, forward] from the middle of the shoulders to the right hand, in lengths of the arm. blade: where the weapon points.
+ * butt: how far from its lower end the right hand is, in lengths of the arm: the hand slides along it. end, plant: that end stands on the ground there, as a part
+ * from 0 to 1: [to the left, height, forward]. left: [how much the left hand holds it, how far from the right one, in lengths of the arm]. girth: see girth.
+ */
+function staffOf(rig, p, root, collar, bones) {
+  const A = rig.arm, K = rig.stride || 1, d0 = apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]);
+  let P = add(collar, apply(root, p.hold.map((v) => v * A))), Q = far3(P, d0, -p.butt * A);
+  if (p.plant) { const g = p.end.map((v) => v * K); Q = Q.map((v, i) => lerp(v, g[i], p.plant)); }
+  // it never goes through what the figure wears: a thick armour moves it away from the body, and the arms follow
+  if (p.girth) for (let i = 0; i < 4; i++) { const w = wayOut(p.girth, bones, Q, far3(P, unit(sub(P, Q)), 0.7 * A)); if (!w) break; w[1] *= 1 - p.plant; P = add(P, w); Q = add(Q, w); }
+  return { P, Q, d: unit(sub(P, Q)) };
+}
+
+/** The place of the left hand on a long weapon: where the pose wants it, or the nearest place that the arm can reach. It slides softly, and never lets go. */
+function second(staff, want, shoulder, A) {
+  const g = sub(shoulder, staff.P), s0 = dot(g, staff.d), e = A * A - Math.max(0, dot(g, g) - s0 * s0), half = Math.sqrt((e + Math.hypot(e, 0.06 * A * A)) / 2), u = want * A - s0, l = Math.abs(u), k = 0.55 * half;
+  return far3(staff.P, staff.d, s0 + (l <= k ? u : Math.sign(u) * (k + (half - k) * (1 - Math.exp((k - l) / (half - k))))));
+}
+
+/**
+ * The size of what a figure wears around its trunk and its thighs, measured in the surfaces: [[bone, [[height, middle x, middle z, half width, to the front, to the back], ...]], ...].
+ * chests, legs: surfaces of every outfit that counts.
+ */
+function girth(rig, chests, legs) {
+  const J = rig.joints, more = 0.028, R = 5, out = [];
+  const around = (meshes, y, side) => {
+    const e = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const m of meshes) for (let i = 0; i < m.pos.length; i += 3) if (Math.abs(m.pos[i + 1] - y) < 0.022 && (!side || m.pos[i] * side >= 0)) { const x = m.pos[i], z = m.pos[i + 2]; e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2] = Math.min(e[2], z); e[3] = Math.max(e[3], z); }
+    return e[1] > e[0] ? [y, (e[0] + e[1]) / 2, 0, (e[1] - e[0]) / 2 + more, e[3] + more, -e[2] + more] : null;
+  };
+  const rows = (meshes, lo, hi, side) => Array.from({ length: R + 1 }, (_, i) => around(meshes, lerp(lo, hi, i / R), side)).filter(Boolean);
+  out.push(['chest', rows(chests, J.hips[1], rig.armpit)]);
+  for (const [S, side] of [['L', 1], ['R', -1]]) out.push(['thigh.' + S, rows(legs, J.knee[1], J.hip[1] - 0.01, side)]);
+  return out.filter((e) => e[1].length > 1);
+}
+
+/** How a line from a to b gets out of the trunk and the thighs: the shortest displacement, or null when it is outside. */
+function wayOut(girths, bones, a, b) {
+  const way = [0, 0, 0]; let any = false;
+  for (const [name, rows] of girths) {
+    const e = bones[B[name]], M = e.M, k = [0, 1, 2].map((i) => M[i] * M[i] + M[i + 3] * M[i + 3] + M[i + 6] * M[i + 6]), back = (v) => { const q = apply(transpose(M), sub(v, e.T)); return q.map((w, i) => w / k[i]); }; // the trunk can be longer and thinner
+    const q0 = back(a), q1 = back(b), lo = rows[0][0], hi = rows[rows.length - 1][0], to = [0, 0, 0]; let all = 0, deep = 0; // the deepest places say where to, all of them a little, so that the way does not jump
+    for (let i = 0; i <= 28; i++) {
+      const q = q0.map((v, n) => lerp(v, q1[n], i / 28)), y = q[1]; if (y <= lo || y >= hi) continue;
+      let r = 0; while (r < rows.length - 2 && rows[r + 1][0] < y) r++;
+      const t = (y - rows[r][0]) / (rows[r + 1][0] - rows[r][0]), [, cx, cz, rx, front, rear] = rows[r].map((v, n) => lerp(v, rows[r + 1][n], t)), x = q[0] - cx, z = q[2] - cz, rz = z > 0 ? front : rear, out = Math.hypot(x / rx, z / rz);
+      if (out >= 1) continue;
+      const nx = x / (rx * rx), nz = z / (rz * rz), n = Math.hypot(nx, nz) || 1e-6, far = ((1 - out) * out) / n * Math.min(1, (y - lo) / 0.03, (hi - y) / 0.03); // near the ends of a part, less and less
+      const w = far ** 4; all += w; deep += w * far; to[0] += (w * nx) / n; to[2] += (w * nz) / n;
+    }
+    if (all > 1e-20) { any = true; deep /= all; const w = apply(M, to.map((v, i) => v / all / Math.sqrt(k[i]))), far = (deep * deep) / (deep + 0.02); for (let i = 0; i < 3; i++) way[i] += w[i] * far; } // it begins softly
+  }
+  return any ? way : null;
+}
+
 /**
  * Turn and displacement of every bone in a pose: point of the sheet -> point of the pose.
  * A pose gives the angles of a leg, or the place of its foot: footL: [sideways, height, forward, toes up, toes out]. With a place the
  * knee follows, so the foot stays still on the ground while the body moves. root moves the hips, hips turns them: [forward, twist, lean].
  * These lengths are for a leg of a normal figure: rig.stride makes them smaller for short legs, so that a small body does not kneel to take a step.
+ * hold: a long weapon that the arms go to: see staffOf. elbow: [right, left], degrees that the elbow goes out and up.
  * track: how far from the middle the feet stand, as a part of the place in the sheet. stretch: height of the trunk, 1 = as drawn; it gets thinner when it gets longer.
  */
 function posed(rig, pose) {
@@ -361,29 +441,12 @@ function posed(rig, pose) {
   const chest = put('chest', p.stretch === 1 ? spine : mul(spine, [thin, 0, 0, 0, p.stretch, 0, 0, 0, thin]), J.hips, hips.at);
   put('head', mul(root, mul(rotY(p.spine[1] + p.head[1]), mul(rotX(p.spine[0] * 0.4 + p.head[0]), rotZ(p.spine[2] + p.head[2])))), J.neck, move(chest, J.neck));
   for (const S of ['L', 'R']) {
-    const side = S === 'L' ? 1 : -1, arm = p['arm' + S], leg = p['leg' + S], h = p['hand' + S];
-    const at = (q) => [q[0] * side, q[1], q[2]], sh = at(J.shoulder), el = at(J.elbow), wr = at(J.wrist), hp = at(J.hip), kn = at(J.knee), an = at(J.ankle);
-    // the shoulder goes up with a raised arm
-    const up = smooth(50, 170, Math.hypot(arm[0], arm[1]));
-    const R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
-    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el));
-    const upper = put('upper.' + S, R1, sh, move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), rest1);
-    const R2 = mul(R1, rotX(-arm[2])), fore = put('fore.' + S, R2, el, move(upper, el), rest2);
-    if (S === 'R' && p.blade) {
-      // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back. The hand turns on the hinge of the elbow.
-      const d = apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]), a = apply(R2, [1, 0, 0]), k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], f = sub(a, d.map((v) => v * k)), l = Math.hypot(...f) || 1, X = f.map((v) => v / l);
-      put('hand.' + S, mul(mul([X[0], d[1] * X[2] - d[2] * X[1], d[0], X[1], d[2] * X[0] - d[0] * X[2], d[1], X[2], d[0] * X[1] - d[1] * X[0], d[2]], rotZ(p.blade[2] || 0)), rest2), wr, move(fore, wr), rest2);
-    } else put('hand.' + S, mul(R2, euler([h[0], side * h[1], side * h[2]])), wr, move(fore, wr), rest2);
+    const side = S === 'L' ? 1 : -1, leg = p['leg' + S], at = (q) => [q[0] * side, q[1], q[2]], hp = at(J.hip), kn = at(J.knee), an = at(J.ankle);
     const foot = p['foot' + S], rest3 = toward(sub(kn, hp)), rest4 = toward(sub(an, kn));
     if (foot) {
       const out1 = rotY(side * (foot[4] || 0)), tilt = rotX(-foot[3]), turned = mul(out1, tilt), heel = rig.foot || { heel: -0.035, ball: 0.06 }, pivot = [an[0] * track, 0, foot[3] > 0 ? heel.heel : heel.ball], base = [an[0] * track, an[1], an[2]], ball = [an[0] * track, 0, heel.ball]; // it rolls on the heel or on the ball, and always turns out on the ball: no jump between the two
       const to = add(add(ball, [side * foot[0] * K, foot[1] * K, foot[2] * K]), apply(out1, sub(add(pivot, apply(tilt, sub(base, pivot))), ball))), from = move(hips, hp), l1 = Math.hypot(...sub(kn, hp)), l2 = Math.hypot(...sub(an, kn));
-      let d = sub(to, from), l = Math.hypot(...d);
-      const far = (l1 + l2) * 0.998, near = (l1 + l2) * 0.972; // the leg never gets longer: the heel goes up instead. It gets straight softly, or the knee would snap
-      if (l > near) { const to1 = near + (far - near) * (1 - Math.exp((near - l) / (far - near))); d = d.map((v) => (v * to1) / l); l = to1; }
-      const pole = apply(rotY(side * ((foot[4] || 0) * 0.6 + 4) + p.hips[1] * 0.4), [0, 0, 1]), up = d.map((v) => -v / l), X0 = [up[1] * pole[2] - up[2] * pole[1], up[2] * pole[0] - up[0] * pole[2], up[0] * pole[1] - up[1] * pole[0]], m = Math.hypot(...X0) || 1, X = X0.map((v) => v / m);
-      const ahead = [X[1] * up[2] - X[2] * up[1], X[2] * up[0] - X[0] * up[2], X[0] * up[1] - X[1] * up[0]], c1 = clamp((l1 * l1 + l * l - l2 * l2) / (2 * l1 * l), -1, 1), s1 = Math.sqrt(1 - c1 * c1);
-      const bone1 = d.map((v, i) => (v / l) * l1 * c1 + ahead[i] * l1 * s1), bone2 = sub(d, bone1);
+      const { bone1, bone2, X } = reach(from, to, l1, l2, apply(rotY(side * ((foot[4] || 0) * 0.6 + 4) + p.hips[1] * 0.4), [0, 0, 1])); // where the leg is too short, the heel goes up
       const thigh = put('thigh.' + S, facing(bone1, X), hp, from, rest3), shin = put('shin.' + S, facing(bone2, X), kn, move(thigh, kn), rest4);
       put('foot.' + S, turned, an, move(shin, an));
       continue;
@@ -391,6 +454,37 @@ function posed(rig, pose) {
     const L1 = mul(root, mul(rotX(-leg[0]), rotZ(side * leg[1]))), thigh = put('thigh.' + S, L1, hp, move(hips, hp), rest3);
     const L2 = mul(L1, rotX(leg[2])), shin = put('shin.' + S, L2, kn, move(thigh, kn), rest4);
     put('foot.' + S, mul(root, rotX(-leg[3])), an, move(shin, an));
+  }
+  const staff = p.hold && p.blade ? staffOf(rig, p, root, move(chest, [0, J.shoulder[1], 0]), out) : null;
+  for (const S of ['L', 'R']) {
+    const side = S === 'L' ? 1 : -1, arm = p['arm' + S], h = p['hand' + S], at = (q) => [q[0] * side, q[1], q[2]], sh = at(J.shoulder), el = at(J.elbow), wr = at(J.wrist);
+    // the shoulder goes up with a raised arm
+    const up = smooth(50, 170, Math.hypot(arm[0], arm[1]));
+    const R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
+    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el));
+    const R2 = mul(R1, rotX(-arm[2])), holds = staff ? (S === 'R' ? 1 : p.left[0]) : 0;
+    if (holds) {
+      // the arm goes to the weapon: the hand closes around it, and goes on in the direction of the forearm as far as the weapon lets it
+      const P = S === 'R' ? staff.P : second(staff, p.left[1], move(chest, sh), rig.arm), palm = at(rig.hand.map((v, i) => (i ? v : Math.abs(v)))), l1 = Math.hypot(...sub(el, sh)), l2 = Math.hypot(...sub(wr, el)), high = smooth(50, 170, (Math.acos(clamp(-unit(sub(P, move(chest, sh)))[1], -1, 1)) * 180) / Math.PI);
+      let from = move(chest, add(sh, [-side * 0.012 * high, 0.03 * high, 0])); const go = sub(P, from), long = Math.hypot(...go), more = 0.14 * rig.arm * smooth(0.62, 1.15, long / rig.arm); from = far3(from, go, more / long); // the shoulder goes with the arm
+      const swing1 = ((p.elbow[S === 'R' ? 0 : 1] || 0) * Math.PI) / 180, axis = unit(go), pole0 = across(apply(root, [side * 0.55, -1, -0.3]), axis), side1 = cross(axis, pole0), pole = far3(pole0.map((v) => v * Math.cos(swing1)), side1, Math.sin(swing1) * side);
+      let wrist = P, r, H;
+      for (let i = 0; i < 4; i++) { r = reach(from, wrist, l1, l2, pole); const y = across(r.bone2.map((v) => -v), staff.d), x = cross(y, staff.d); H = [x[0], y[0], staff.d[0], x[1], y[1], staff.d[1], x[2], y[2], staff.d[2]]; wrist = sub(P, apply(H, sub(palm, wr))); }
+      const X = r.X.map((v) => -v), I1 = between(R1, facing(r.bone1, X), holds), I2 = between(R2, facing(r.bone2, X), holds), free = move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0]));
+      const upper = put('upper.' + S, I1, sh, from.map((v, i) => lerp(free[i], v, holds)), rest1), fore = put('fore.' + S, I2, el, move(upper, el), rest2), hand = put('hand.' + S, holds < 1 ? between(mul(R2, euler([h[0], side * h[1], side * h[2]])), mul(H, rest2), holds) : mul(H, rest2), wr, move(fore, wr), rest2);
+      if (S === 'R') { // the weapon slides in the hand, and shows its face to the one who looks
+        const g = [-Math.abs(rig.hand[0]), rig.hand[1], rig.hand[2]], x = across(p.eye || apply(hand.M, [1, 0, 0]), staff.d), y = cross(staff.d, x), M = [x[0], y[0], staff.d[0], x[1], y[1], staff.d[1], x[2], y[2], staff.d[2]], P1 = far3(move(hand, g), staff.d, p.tool - Math.hypot(...sub(staff.P, staff.Q)));
+        out[B.tool] = { M, T: sub(P1, apply(M, g)), R: M, at: P1 };
+      }
+    } else {
+    const upper = put('upper.' + S, R1, sh, move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), rest1), fore = put('fore.' + S, R2, el, move(upper, el), rest2);
+    if (S === 'R' && p.blade) {
+      // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back. The hand turns on the hinge of the elbow.
+      const d = apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]), a = apply(R2, [1, 0, 0]), k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], f = sub(a, d.map((v) => v * k)), l = Math.hypot(...f) || 1, X = f.map((v) => v / l);
+      put('hand.' + S, mul(mul([X[0], d[1] * X[2] - d[2] * X[1], d[0], X[1], d[2] * X[0] - d[0] * X[2], d[1], X[2], d[0] * X[1] - d[1] * X[0], d[2]], rotZ(p.blade[2] || 0)), rest2), wr, move(fore, wr), rest2);
+    } else put('hand.' + S, mul(R2, euler([h[0], side * h[1], side * h[2]])), wr, move(fore, wr), rest2);
+    if (S === 'R') out[B.tool] = out[B['hand.R']];
+    }
   }
   return out;
 }
@@ -522,6 +616,9 @@ const light = (nx, ny, nz, lit) => 0.9 + (lit || 0) + 0.17 * (nx * LIGHT[0] + ny
 /** The same light in two steps: lit or in the shadow. */
 const steps = (nx, ny, nz, lit) => (light(nx, ny, nz, lit) < 0.875 ? 0.74 : 1);
 
+/** The direction of a figure that turns to the side of the picture (pose.turn). */
+const turned = (yaw, pose) => (pose.turn ? yaw + (((((((yaw % 360) + 360) % 360 < 180 ? 90 : 270) - yaw + 540) % 360) - 180) * pose.turn) : yaw);
+
 /**
  * Where a figure is in the frame: the bones, the points of the parts, and the camera with the feet on the ground.
  * point(bone, q) says in which pixel (and at which depth) a point of the sheet appears: hands, tip of a blade, feet. seen(p): the same for a point of the pose.
@@ -530,8 +627,8 @@ const steps = (nx, ny, nz, lit) => (light(nx, ny, nz, lit) < 0.875 ? 0.74 : 1);
  */
 function place(parts, o) {
   const { rig, size, pose } = o, bones = posed(rig, pose), planted = !!(pose.footL || pose.footR), memo = o.bent;
-  let low = Infinity, yaw = o.yaw;
-  if (pose.turn) { const to = ((yaw % 360) + 360) % 360 < 180 ? 90 : 270; yaw += (((to - yaw + 540) % 360) - 180) * pose.turn; }
+  const yaw = turned(o.yaw, pose);
+  let low = Infinity;
   const M = camera(yaw, o.pitch), c = Math.cos((o.pitch * Math.PI) / 180), shape = (p) => (p.pts ? p.pts(bones, pose, M) : bend(p.mesh, bones));
   const pts = o.bones && (planted || o.low != null) ? [] : parts.map((p) => { if (!memo) return shape(p); let v = memo.get(p); if (!v) memo.set(p, (v = shape(p))); return v; });
   if (o.low == null && !planted) parts.forEach((p, i) => { if (!p.hangs) for (let k = 1; k < pts[i].length; k += 3) if (pts[i][k] < low) low = pts[i][k]; });
@@ -714,5 +811,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, B, tube, plate, attach, bend, posed, toward, buffer, wipe, boxOf, raster, project, place, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, B, tube, plate, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });
