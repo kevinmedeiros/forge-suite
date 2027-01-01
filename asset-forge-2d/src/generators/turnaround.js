@@ -228,7 +228,8 @@ const PAINTS = ['front', 'side', 'both'];
  *      round, grow, edge, clampY: [lowest, highest], hidden(side, x, y): true when something covers that point of the side view,
  *      paintY(y): row that gives the colour, when it is not the same one,
  *      diagonal: { sheet, top, bottom, views: { se, ne, nw, sw } }: a second sheet that paints the diagonal directions,
- *      capFrom, capTo: height of the rounded end (pixels), keep(u, v, y), drop(r, g, b, u, v, y) }
+ *      capFrom, capTo: height of the rounded end (pixels), keep(u, v, y), drop(r, g, b, u, v, y),
+ *      hem: { front, left, back, right: (x) -> row where the surface ends in that view }, even: the same for the surface itself, hemEdge: width of the line there }
  */
 function tube(s) {
   const { rig, img } = s, n = s.round || 2.5, N = s.columns || 96, CAP = 7;
@@ -253,20 +254,36 @@ function tube(s) {
       const [U, V, facing] = around[j], u = U * size, v = V * size, i = r * N + j, S = U > 0 ? 'L' : 'R';
       pos[i * 3] = xc + hx * u; pos[i * 3 + 1] = y; pos[i * 3 + 2] = zc + hz * v;
       if (s.keep && !s.keep(u, v, Y)) continue;
-      const q = (clamp(u, -mx, mx) + 1) / 2;
-      if (v >= 0) read(lerp(pf[0], pf[1], q), q0); else read(lerp(pb[1], pb[0], q), q0);
+      let end = 0;
+      if (s.hem) { // the end of the cloth, in the view that sees this point best
+        const own = s.even[v >= 0 ? 'front' : 'back'](v >= 0 ? lerp(f[0], f[1], (u + 1) / 2) : lerp(b[1], b[0], (u + 1) / 2)), xs = lerp(d[1], d[0], (v + 1) / 2), other = s.even[S === 'L' ? 'left' : 'right'](S === 'L' ? xs : rig.left + rig.right - xs);
+        end = lerp(other, own, smooth(0.3, 0.85, facing));
+        if (Y > end) continue;
+      }
+      // the picture of one view at the place k (0 to 1) of a slice. Each view has its own curve at the end of a cloth: the trim follows the one of this surface
+      const at = (view, edges, k, m) => {
+        const put = (e) => { const w = lerp(e[0], e[1], k); return m ? rig.left + rig.right - w : w; };
+        let x = put(edges === s.front ? pf : edges === s.back ? pb : pd), y = q0;
+        if (s.hem) { const e = s.hem[view](x), go = (e - end) * smooth(end - s.hemEdge * 16, end - s.hemEdge * 5, y); y = Math.min(y + go, e - s.hemEdge); if (Math.abs(y - q0) > 0.5) x = put(edges(y)); }
+        read(x, y);
+      }, face = (u1) => { const e = (u1 + 1) / 2; if (v >= 0) at('front', s.front, e); else at('back', s.back, 1 - e); };
+      face(clamp(u, -mx, mx));
       for (let e = 0; e < 4; e++) a[e] = c[e];
       let side = s.sides[S];
       if (side) {
-        const x = lerp(pd[1], pd[0], (clamp(v, -mz, mz) + 1) / 2);
-        if (s.hidden && s.hidden(S, x, q0)) side = false; else read(S === 'L' ? x : rig.left + rig.right - x, q0);
+        const e = 1 - (clamp(v, -mz, mz) + 1) / 2;
+        if (s.hidden && s.hidden(S, lerp(pd[0], pd[1], e), q0)) side = false; else at(S === 'L' ? 'left' : 'right', s.side, e, S !== 'L');
       }
       // no view shows the inner side of a limb or what an arm covers: that takes the paint that is a little away from the edge, where there is no shadow
       const inner = side ? null : [0, 0, 0, 0];
-      if (inner) { const e = (clamp(u, -0.68, 0.68) + 1) / 2; if (v >= 0) read(lerp(pf[0], pf[1], e), q0); else read(lerp(pb[1], pb[0], e), q0); for (let e2 = 0; e2 < 4; e2++) inner[e2] = c[e2]; }
-      const blend = [0, 1, 1 - smooth(0.5, 0.78, facing)];
+      if (inner) {
+        face(clamp(u, -0.68, 0.68)); for (let e2 = 0; e2 < 4; e2++) inner[e2] = c[e2];
+        // a wide cloth has drawn folds: the middle tone of some places near there, and not a fold that would go all the way down
+        if (s.hem) { const some = [0.35, 0.45, 0.55, 0.65, 0.75].map((k) => { face((u < 0 ? -1 : 1) * Math.min(k, Math.max(Math.abs(u), 0.35))); return c.slice(); }).sort((p, q) => p[0] + p[1] + p[2] - q[0] - q[1] - q[2]); for (let e2 = 0; e2 < 4; e2++) inner[e2] = some[2][e2]; }
+      }
+      const blend = s.hem ? [1 - smooth(0.04, 0.3, facing), 1 - smooth(0.66, 0.92, facing), 1 - smooth(0.5, 0.78, facing)] : [0, 1, 1 - smooth(0.5, 0.78, facing)]; // a cloth shows more than the view that painted it
       for (let e = 0; e < 3; e++) {
-        if (e === 1 && inner) for (let k2 = 0; k2 < 4; k2++) a[k2] = inner[k2];
+        if (inner && (e === 1 || s.hem)) { const w1 = e ? 1 : blend[0]; for (let k2 = 0; k2 < 4; k2++) a[k2] = lerp(a[k2], inner[k2], w1); }
         const w = side ? blend[e] : 0, A = a[3] * (1 - w) + c[3] * w, o = paint[e];
         if (!A) continue;
         const R = (a[0] * a[3] * (1 - w) + c[0] * c[3] * w) / A, G = (a[1] * a[3] * (1 - w) + c[1] * c[3] * w) / A, L = (a[2] * a[3] * (1 - w) + c[2] * c[3] * w) / A;
@@ -369,15 +386,15 @@ function posed(rig, pose) {
   return out;
 }
 
-/** How much each bone moves a point of the sheet: [[bone, weight], ...]. kind: torso, head, arm.L, arm.R, leg.L, leg.R. */
+/** How much each bone moves a point of the sheet: [[bone, weight], ...]. kind: torso, robe (a torso whose cloth does not follow the legs), head, arm.L, arm.R, leg.L, leg.R. */
 function weights(rig, kind, q) {
   const [x, y] = q, side = x >= 0 ? 'L' : 'R', J = rig.joints, seam = along(rig.seamUp, y), pit = rig.armpit, out = [];
   const shoulder = smooth(-0.035, 0.03, Math.abs(x) - seam);
-  if (kind === 'head' || kind === 'torso') {
+  if (kind === 'head' || kind === 'torso' || kind === 'robe') {
     const head = smooth(J.neck[1] - 0.02, J.neck[1] + 0.02, y);
     const arm = (1 - head) * shoulder * smooth(pit - 0.02, pit + 0.05, y), rest = 1 - head - arm;
     const chest = rest * smooth(J.hips[1] - 0.01, J.hips[1] + 0.16, y), low = rest - chest;
-    const leg = low * 0.9 * (1 - smooth(J.hip[1] - 0.1, J.hip[1] + 0.03, y)), left = smooth(-0.045, 0.045, x);
+    const leg = kind === 'robe' ? 0 : low * 0.9 * (1 - smooth(J.hip[1] - 0.1, J.hip[1] + 0.03, y)), left = smooth(-0.045, 0.045, x);
     out.push([B.head, head], [B['upper.' + side], arm], [B.chest, chest], [B.hips, low - leg], [B['thigh.L'], leg * left], [B['thigh.R'], leg * (1 - left)]);
   } else {
     const S = kind.slice(-1);
@@ -434,15 +451,16 @@ function wipe(buf) { buf.depth.fill(-Infinity); buf.id.fill(-1); }
 function wipeBox(buf, b) { const { W, ss } = buf; for (let y = b[1] * ss; y < (b[3] + 1) * ss; y++) { const a = y * W + b[0] * ss, e = y * W + (b[2] + 1) * ss; buf.depth.fill(-Infinity, a, e); buf.id.fill(-1, a, e); } }
 
 /**
- * Draw a bent surface. view: { M: camera matrix, scale: pixels per unit, x, y }. id marks the samples. bias > 0 brings it nearer (mesh.near: how much, for each point).
- * light(nx, ny, nz) multiplies the colour; the back of the surface is darker.
+ * Draw a bent surface. view: { M: camera matrix, scale: pixels per unit, x, y }. id marks the samples. bias > 0 brings it nearer (mesh.near: how much, for each point; pts.near: the same for one pose, { at, by }).
+ * light(nx, ny, nz, lit) multiplies the colour; the back of the surface is darker. mesh.lit: more light for a surface that is almost in the shadow;
+ * mesh.fold: what is darker than this is a drawn fold, and gets no second shadow.
  */
 function raster(buf, mesh, pts, view, id, bias, light) {
-  const { rows, columns: N, closed } = mesh, color = mesh.paint[view.paint == null ? 2 : view.paint], { W, ss } = buf, M = view.M, s = view.scale * ss, n = pts.length / 3;
+  const { rows, columns: N, closed } = mesh, color = mesh.paint[view.paint == null ? 2 : view.paint], { W, ss } = buf, M = view.M, s = view.scale * ss, n = pts.length / 3, near = pts.near || (mesh.near && { at: mesh.near, by: bias });
   const px = raster.px && raster.px.length >= n ? raster.px : (raster.px = new Float32Array(n)), py = raster.py && raster.py.length >= n ? raster.py : (raster.py = new Float32Array(n)), pz = raster.pz && raster.pz.length >= n ? raster.pz : (raster.pz = new Float32Array(n));
   for (let i = 0; i < n; i++) {
     const x = pts[i * 3], y = pts[i * 3 + 1], z = pts[i * 3 + 2];
-    px[i] = view.x * ss + (M[0] * x + M[1] * y + M[2] * z) * s; py[i] = view.y * ss - (M[3] * x + M[4] * y + M[5] * z) * s; pz[i] = M[6] * x + M[7] * y + M[8] * z + (mesh.near ? mesh.near[i] * bias : bias);
+    px[i] = view.x * ss + (M[0] * x + M[1] * y + M[2] * z) * s; py[i] = view.y * ss - (M[3] * x + M[4] * y + M[5] * z) * s; pz[i] = M[6] * x + M[7] * y + M[8] * z + (near ? near.at[i] * near.by : bias);
   }
   const tri = (a, b, c) => {
     if (color[a * 4 + 3] + color[b * 4 + 3] + color[c * 4 + 3] <= 0) return;
@@ -459,7 +477,7 @@ function raster(buf, mesh, pts, view, id, bias, light) {
       const ux = (bx - ax) / s, uy = -(by - ay) / s, uz = pz[b] - pz[a], vx = (cx - ax) / s, vy = -(cy - ay) / s, vz = pz[c] - pz[a];
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
       const l = Math.hypot(nx, ny, nz) || 1, f = nz < 0 ? -1 : 1;
-      shade = light((nx * f) / l, (ny * f) / l, (nz * f) / l);
+      shade = light((nx * f) / l, (ny * f) / l, (nz * f) / l, mesh.lit);
     }
     const inv = 1 / area;
     for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -470,7 +488,7 @@ function raster(buf, mesh, pts, view, id, bias, light) {
       if (z <= buf.depth[o]) continue;
       if (w0 * color[a * 4 + 3] + w1 * color[b * 4 + 3] + w2 * color[c * 4 + 3] < 0.5) continue;
       buf.depth[o] = z; buf.id[o] = id;
-      if (view.crisp) { const v = (w0 >= w1 && w0 >= w2 ? a : w1 >= w2 ? b : c) * 4; for (let k = 0; k < 3; k++) buf.rgb[o * 3 + k] = color[v + k] * shade; continue; } // one tone, never a mixture
+      if (view.crisp) { const v = (w0 >= w1 && w0 >= w2 ? a : w1 >= w2 ? b : c) * 4, dim = front && mesh.fold && color[v] * 0.3 + color[v + 1] * 0.59 + color[v + 2] * 0.11 < mesh.fold ? 1 : shade; for (let k = 0; k < 3; k++) buf.rgb[o * 3 + k] = color[v + k] * dim; continue; } // one tone, never a mixture
       for (let k = 0; k < 3; k++) buf.rgb[o * 3 + k] = (w0 * color[a * 4 + k] + w1 * color[b * 4 + k] + w2 * color[c * 4 + k]) * shade;
     }
   };
@@ -491,13 +509,13 @@ function paintFor(mesh, yaw) {
 }
 
 const LIGHT = [-0.35, 0.8, 0.5];
-const light = (nx, ny, nz) => 0.9 + 0.17 * (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+const light = (nx, ny, nz, lit) => 0.9 + (lit || 0) + 0.17 * (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
 /** The same light in two steps: lit or in the shadow. */
-const steps = (nx, ny, nz) => (light(nx, ny, nz) < 0.875 ? 0.74 : 1);
+const steps = (nx, ny, nz, lit) => (light(nx, ny, nz, lit) < 0.875 ? 0.74 : 1);
 
 /**
  * Where a figure is in the frame: the bones, the points of the parts, and the camera with the feet on the ground.
- * point(bone, q) says in which pixel (and at which depth) a point of the sheet appears: hands, tip of a blade, feet.
+ * point(bone, q) says in which pixel (and at which depth) a point of the sheet appears: hands, tip of a blade, feet. seen(p): the same for a point of the pose.
  * o.bent: a Map that remembers the bent parts of this pose, for pictures that share them. o.low: height of the lowest point, when it is known.
  * o.bones: only the bones are wanted.
  */
@@ -512,8 +530,8 @@ function place(parts, o) {
   const view = { M, scale: o.height, x: o.x == null ? size / 2 : o.x, y: o.ground + (low - (pose.y || 0)) * o.height * c };
   // pose.z: the figure goes forward (+) or backward (-) from its place
   if (pose.z) { view.x += M[2] * pose.z * o.height; view.y -= M[5] * pose.z * o.height; }
-  const point = (bone, q) => { const b = bones[B[bone]], e = apply(M, add(apply(b.M, q), b.T)); return [view.x + e[0] * view.scale, view.y - e[1] * view.scale, e[2]]; };
-  return { bones, pts, yaw, view, point, low };
+  const seen = (p) => { const e = apply(M, p); return [view.x + e[0] * view.scale, view.y - e[1] * view.scale, e[2]]; }, point = (bone, q) => { const b = bones[B[bone]]; return seen(add(apply(b.M, q), b.T)); };
+  return { bones, pts, yaw, view, point, seen, low };
 }
 
 /** Copy of a box of the sample buffer, and back. */
@@ -582,6 +600,9 @@ function frame(parts, o) {
       rgb[q * 3] = S.data[e]; rgb[q * 3 + 1] = S.data[e + 1]; rgb[q * 3 + 2] = S.data[e + 2]; group[q] = p.group; owner[q] = id; depth[q] = z; exact[q] = 1;
     }
   });
+  // one or two pixels alone in the air are not a part of the drawing
+  const beside = (q) => { let m = 0, last = -1; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = q + j * size + i, x = (q % size) + i; if ((i || j) && x >= 0 && x < size && k >= 0 && k < n && group[k] >= 0) { m++; last = k; } } return [m, last]; };
+  for (let y = box[1]; y <= box[3]; y++) for (let x = box[0]; x <= box[2]; x++) { const q = y * size + x; if (group[q] < 0) continue; const [m, other] = beside(q); if (!m || (m === 1 && beside(other)[0] === 1)) { group[q] = owner[q] = -1; if (m) group[other] = owner[other] = -1; } }
   return { rgb, group, owner, depth, exact, box, size, bones, point };
 }
 

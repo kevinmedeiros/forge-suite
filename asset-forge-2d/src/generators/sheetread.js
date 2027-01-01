@@ -124,6 +124,58 @@ function readLoose(image, kind, count) {
   return { ok: !problems.length, problems, figures: figs };
 }
 
+/**
+ * A robe or a long skirt: cloth that covers the legs and ends above the boots. Its hem is the end of the picture beside the boots, and the drawn line
+ * over them. m: measures of read(). Returns null when there is none, { problem } when it cannot be used, or { hem: { front, left, back, right:
+ * (x) -> row }, even: the same hem without the curve of the drawing, level: its middle row, low, high: lowest and highest row of the hem, edge: { view: last row with the whole width } }.
+ */
+function robeOf(img, V, m) {
+  const { width: W, data: d } = img, { by, U } = m, solid = (x, y) => d[(y * W + x) * 4 + 3] >= 128, hem = {}, own = {}, mean1 = [], edge = {}, share = {};
+  const lum = (x, y) => { const i = (y * W + x) * 4; return d[i + 3] < 128 ? -1 : d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11; }, near = Math.max(2, Math.round(U * 0.0052)), floor = by(0.045), from = Math.round(by(0.36));
+  let low = 0, high = Infinity;
+  for (const v of ['front', 'left', 'back', 'right']) {
+    // the lowest point of each column: cloth, or a boot when it is near the ground
+    const ends = [], all = [];
+    for (let x = V[v].x0; x <= V[v].x1; x++) { let y = Math.round(m.base); while (y > from && !solid(x, y)) y--; if (y <= from) continue; all.push(x); if (y < floor) ends.push([x, y]); }
+    if (!all.length) return null;
+    const ys = ends.map((e) => e[1]).sort((a, b) => a - b), mid = ys[ys.length >> 1], free = ends.filter((e) => Math.abs(e[1] - mid) < U * 0.05);
+    share[v] = free.length / all.length;
+    if (free.length < 8) { hem[v] = null; continue; }
+    const x0 = free[0][0], x1 = free[free.length - 1][0], rows = new Float32Array(x1 - x0 + 1).fill(-1); for (const [x, y] of free) rows[x - x0] = y;
+    // over a boot: the line that joins the two sides, moved to the drawn line
+    for (let a = 1; a < rows.length; a++) {
+      if (rows[a] >= 0) continue;
+      let b = a; while (rows[b] < 0) b++;
+      const ya = rows[a - 1], yb = rows[b], R = Math.round(U * 0.022), w = 2 * R + 1, cost = [], back = [];
+      for (let x = a; x < b; x++) {
+        const g = lerp(ya, yb, (x - a + 1) / (b - a + 1)), c = new Float32Array(w), k = new Int16Array(w);
+        for (let j = 0; j < w; j++) {
+          const y = Math.round(g + j - R), l = lum(x + x0, y), up = lum(x + x0, y - near * 2), down = lum(x + x0, y + near * 2), ink = l < 0 ? 0 : clamp((Math.min(up < 0 ? l + 50 : up, down < 0 ? l + 50 : down) - l) / 60, 0, 1);
+          let best = 0, bj = j; if (x > a) { best = Infinity; for (let q = -2; q <= 2; q++) { const e = j + q; if (e >= 0 && e < w && cost[x - a - 1][e] + 0.12 * q * q < best) { best = cost[x - a - 1][e] + 0.12 * q * q; bj = e; } } }
+          c[j] = best + 1 - ink + 0.3 * ((j - R) / R) ** 2; k[j] = bj;
+        }
+        cost.push(c); back.push(k);
+      }
+      let j = 0; const last = cost[cost.length - 1]; last.forEach((c, i) => { if (c < last[j]) j = i; });
+      for (let x = b - 1; x >= a; x--) { rows[x] = lerp(ya, yb, (x - a + 1) / (b - a + 1)) + j - R; j = back[x - a][j]; }
+      a = b;
+    }
+    const calm = rows.map((_, i) => { let s = 0, n = 0; for (let q = -3; q <= 3; q++) if (rows[i + q] !== undefined) { s += rows[i + q]; n++; } return s / n; });
+    hem[v] = (x) => calm[clamp(Math.round(x) - x0, 0, calm.length - 1)];
+    edge[v] = Math.min(calm[0], calm[calm.length - 1]) - U * 0.006;
+    // a hem is drawn as a curve in every view, as if seen from above: that curve is not a part of the cloth, but its points and waves are
+    const n = calm.length, X = (i) => (n > 1 ? (2 * i) / (n - 1) - 1 : 0), part = (fn) => { let a = 0, b = 0; calm.forEach((c, i) => { a += c * fn(X(i)); b += fn(X(i)) ** 2; }); return a / (b || 1); }, f2 = (x) => x * x - 1 / 3, k = [part(() => 1), part((x) => x), part(f2)];
+    mean1.push(k[0]); own[v] = (x) => { const i = clamp(Math.round(x) - x0, 0, n - 1); return calm[i] - k[0] - k[1] * X(i) - k[2] * f2(X(i)); };
+    low = Math.max(low, ...calm); high = Math.min(high, ...calm);
+  }
+  const wide = m.row('front', Math.min(high, by(0.06)) - U * 0.03).reduce((a, q) => Math.max(a, q[1] - q[0]), 0);
+  if (!(share.front > 0.25) || wide < m.hips * 0.92) return null; // trousers
+  if (['left', 'back', 'right'].some((v) => !(share[v] > 0.15))) return { problem: 'The forge cannot find the hem of the robe in every view.' };
+  if (low - high > U * 0.09) return { problem: 'The hem of the robe is not at the same height in every view.' };
+  const level = mean(mean1);
+  return { hem, even: Object.fromEntries(Object.entries(own).map(([v, fn]) => [v, (x) => level + fn(x)])), level, edge, low, high };
+}
+
 /** One row of a figure as its outer edges. */
 const outer = (r) => (r.length ? [r[0][0], r[r.length - 1][1]] : null);
 
@@ -195,6 +247,8 @@ function read(image, opts) {
   if (looks('left') === 'right' && looks('right') === 'left') { const t = V.left; V.left = V.right; V.right = t; bad('note', 'swapped', 'The two profiles are in the other order. The forge changed them.', ''); }
   else if (looks('left') === looks('right')) { bad('error', 'direction', 'Both profiles look to the same side.', 'Ask for the left profile looking to the left edge of the picture and the right profile looking to the right edge.'); return done({ figures: fig }); }
 
+  /** Width of the run that has the middle of the body. */
+  const gap1 = (v, y) => { const r = row(v, y).find((q) => q[0] <= front && q[1] >= front); return r ? width(r) : 0; };
   // gaps of the front and back views: arm | torso | arm, and leg | leg
   const gap = (v, c) => {
     const s = { arms: [], legs: [] };
@@ -210,13 +264,16 @@ function read(image, opts) {
     bad('error', 'arms', 'The arms touch the body in the front view, so the forge cannot separate them.', 'Ask for a relaxed A-pose: arms straight, about 15 degrees away from the body, with green visible between the arm and the waist.');
     return done({ figures: fig });
   }
-  if (!gf.legs.length || gf.legs.length < U * 0.15) { bad('error', 'legs', 'The legs touch each other in the front view.', 'Ask for legs slightly apart, with green visible between them from the knees to the feet.'); return done({ figures: fig }); }
+  const robe = !gf.legs.length || gf.legs[0][0] > by(0.36) ? robeOf(img, V, { row, by, base, U, front, hips: gap1('front', by(0.5)) }) : null;
+  if (!robe && (!gf.legs.length || gf.legs.length < U * 0.15)) { bad('error', 'legs', 'The legs touch each other in the front view.', 'Ask for legs slightly apart, with green visible between them from the knees to the feet. If a robe or a long skirt covers them, ask for a hem at the height of the ankles, with both boots fully visible below it.'); return done({ figures: fig }); }
+  if (robe && robe.problem) { bad('error', 'hem', robe.problem, 'Ask for a robe or skirt that is closed in front, with its hem at the height of the ankles in every view and both boots fully visible below it.'); return done({ figures: fig }); }
+  if (robe) bad('note', 'robe', 'A robe or a long skirt covers the legs. It will move as cloth.', '');
 
   const fist = arms[arms.length - 1][0], pit = arms[0][0];
   // the end of the arms: the outer run goes on below the last gap while it stays narrow and in its place
   let hand = fist;
   for (let y = fist + 1; y < fist + U * 0.07; y++) { const r = row('front', y); if (r.length < 3 || width(r[0]) > U * 0.1) break; hand = y; }
-  const crotch = gf.legs[0][0];
+  const crotch = robe ? by(0.43) : gf.legs[0][0]; // covered legs are where they usually are
 
   // the shoulder: where the line of the neck opens quickly
   let should = by(0.82);
@@ -226,7 +283,8 @@ function read(image, opts) {
   // seam between arm and torso: the middle of the gap below the armpit, and above it a line to the shoulder
   const seam = arms.filter((_, i) => i % 6 === 0).map(([y, a, b]) => [y, (a + b) / 2]), first = seam[0][1], shoulderX = lerp(first, half(pit), -0.12);
   const above = [[lerp(should, pit, 0.08), shoulderX * 0.98], [lerp(should, pit, 0.45), shoulderX * 1.02], [lerp(should, pit, 0.8), first * 0.99]];
-  const cut = above.concat(seam), last = seam[seam.length - 1]; cut.push([by(0.3), last[1]]);
+  const cut = above.concat(seam), last = seam[seam.length - 1];
+  if (robe) cut.push([hand + U * 0.01, last[1]], [hand + U * 0.02, W2]); else cut.push([by(0.3), last[1]]); // below the hands there is only the cloth
 
   const wide = (y) => { const r = row('front', y).filter((q) => q[1] < front - along(cut, y) + U * 0.01); return r.length ? r[0] : null; };
   const armAt = (y) => { const e = outer(row('front', y)), s = along(cut, y), r = wide(y); return r && r[1] < front - s + U * 0.02 && r[1] > e[0] ? [front - r[0], front - Math.min(r[1], front - s)] : [front - e[0], s]; };
@@ -321,14 +379,14 @@ function read(image, opts) {
   for (const v of ['left', 'right']) {
     const s = look[v], edge = (y) => { const e = side(v, y); return s < 0 ? e[0] : e[1]; }, backEdge = (y) => { const e = side(v, y); return s < 0 ? e[1] : e[0]; };
     const guess = (y) => { const e = edge(y), b = backEdge(y), full = Math.abs(e - b), w = clamp(legWidth(y) * 1.06, full * 0.55, full); return b + s * w; };
-    const y0 = crotch + U * 0.02, y1 = by(0.075), q = follow(v, y0, y1, guess, U * 0.03, 0.35);
+    const y1 = by(0.075), y0 = robe ? Math.min(robe.low + 2, y1 - 4) : crotch + U * 0.02, q = robe ? { points: [[y0, guess(y0)], [y1, guess(y1)]], found: 1 } : follow(v, y0, y1, guess, U * 0.03, 0.35);
     legLines[v] = q.points.map(([y, x]) => { const e = edge(y), g = q.found > 0.25 ? x : guess(y); return [y, s < 0 ? Math.max(g, e) : Math.min(g, e)]; });
     // the foot: from the ankle to the toes, which the lowest rows show (the other foot, drawn higher, is not there)
     const low = [0.005, 0.008, 0.011, 0.014].map((t) => { const r = row(v, by(t)); return r.length ? r[s < 0 ? r.length - 1 : 0][s < 0 ? 0 : 1] : edge(by(0.01)); }), toe = s < 0 ? Math.min(...low) : Math.max(...low), ankle = legLines[v][legLines[v].length - 1][1];
     for (let i = 1; i <= 10; i++) legLines[v].push([by(lerp(0.074, 0.024, i / 10)), lerp(ankle, toe, Math.pow(i / 10, 1.6))]);
     legLines[v].found = q.found;
   }
-  return done({ armPose: pose, armLines, legLines, axis, side, look, img, whole, hang, skin, clothes, figures: fig, V, row, at, base, height, front, back, neck, should, pit, crotch, hand, wrist, elbow, top, cut, thick, centre, half, outer, u, U, by });
+  return done({ robe, armPose: pose, armLines, legLines, axis, side, look, img, whole, hang, skin, clothes, figures: fig, V, row, at, base, height, front, back, neck, should, pit, crotch, hand, wrist, elbow, top, cut, thick, centre, half, outer, u, U, by });
 }
 return { figures, arrange, read, readLoose, hanging };
 });

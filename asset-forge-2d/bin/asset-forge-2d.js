@@ -2,7 +2,7 @@
 // Asset Forge 2D CLI
 //   asset-forge-2d build <script.js> [--out <dir>] [-- args...]
 //   asset-forge-2d sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title TEXT]
-//   asset-forge-2d prompt <step> [--character TEXT] [--clothes TEXT] [--equipment TEXT] [--items "a; b"] [--style TEXT]
+//   asset-forge-2d prompt <step> [--character TEXT] [--clothes TEXT] [--equipment TEXT] [--items "a; b"] [--style TEXT] [--robe]
 //   asset-forge-2d check-sheet <sheet.png...> [--kind turnaround|diagonal|items] [--count N]
 //   asset-forge-2d figure <figure.json> [--out <dir>]
 //   asset-forge-2d lab            (prints the paths to the lab pages)
@@ -14,7 +14,7 @@ const { fileURLToPath } = require('url');
 const forge = require('../src/index');
 
 const FRAMEWORK = path.resolve(__dirname, '..');
-const FLAGS = ['traceback']; // options without a value
+const FLAGS = ['traceback', 'robe']; // options without a value
 
 /** Wrong command line: exits with 2 and needs no traceback. */
 class UsageError extends Error {}
@@ -153,12 +153,13 @@ function onlyOptions(opts, keys) {
 /** The text that asks an image generator for a sheet. Only the character, the equipment and the style change. */
 function prompt(opts) {
   const P = forge.figure.prompts, step = opts._[1], steps = Object.keys(P).filter((k) => typeof P[k] === 'function'), needs = { character: 'character', equipment: 'equipment', items: 'items' };
-  onlyOptions(opts, ['character', 'clothes', 'equipment', 'items', 'style']);
+  onlyOptions(opts, ['character', 'clothes', 'equipment', 'items', 'style', 'robe']);
   if (!steps.includes(step)) throw new UsageError('prompt needs a step: ' + steps.join(', '));
   for (const k of ['character', 'clothes', 'items', 'style']) valueOf(opts, k);
   const equipment = step === 'diagonal' ? opts.equipment : valueOf(opts, 'equipment'); // in the diagonal step it only says that the sheet has equipment
   if (needs[step] && !opts[needs[step]]) throw new UsageError('prompt ' + step + ' needs --' + needs[step] + ' "..."');
-  console.log(P[step]({ character: opts.character, clothes: opts.clothes, equipment, style: opts.style, items: opts.items && opts.items.split(';').map((t) => t.trim()).filter(Boolean) }));
+  if (opts.robe && !['character', 'body', 'equipment'].includes(step)) throw new UsageError('--robe is for prompt character, body and equipment');
+  console.log(P[step]({ robe: !!opts.robe, character: opts.character, clothes: opts.clothes, equipment, style: opts.style, items: opts.items && opts.items.split(';').map((t) => t.trim()).filter(Boolean) }));
 }
 
 /** Exit with 1 when a sheet cannot be used. The line that starts with -> is the sentence to add to the request. */

@@ -199,7 +199,7 @@ O desenho é feito uma vez; **nenhum quadro é desenhado de novo**. Por isso o r
 | 6 | **Conferir cada folha antes de seguir** | check-sheet folha.png |
 | 7 | Gerar os sprites | figure heroi.json |
 
-Só os passos 1, 6 e 7 são obrigatórios: com uma folha já há um personagem animado. Os textos do comando prompt têm todas as condições de que o forge precisa; mude só o personagem, o equipamento e o estilo. **--style** aceita três estilos prontos, painted (padrão), anime e pixel, ou o seu próprio texto ("aquarela, contorno fino"). O forge não chama nenhum gerador de imagens: ele escreve o pedido e confere o resultado.
+Só os passos 1, 6 e 7 são obrigatórios: com uma folha já há um personagem animado. Os textos do comando prompt têm todas as condições de que o forge precisa; mude só o personagem, o equipamento e o estilo. **--style** aceita três estilos prontos, painted (padrão), anime e pixel, ou o seu próprio texto ("aquarela, contorno fino"). Com **robe, vestido ou saia longa**, acrescente **--robe** aos passos 1 a 3: o pedido passa a pedir a barra na altura do tornozelo, com as duas botas visíveis. O forge não chama nenhum gerador de imagens: ele escreve o pedido e confere o resultado.
 
 ~~~bash
 node bin/asset-forge-2d.js prompt character --character "espadachim de jaqueta azul, cabelo curto preto" --style pixel
@@ -240,9 +240,9 @@ heroi.png: cannot be used
 - **height**: altura do personagem em pixels (24 a 512).
 - **look**: o acabamento. painted (padrão) é a pintura em miniatura, com luz suave. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
 - **outfit**: set veste o conjunto inteiro; head, chest, gloves, legs e boots trocam uma peça (ferro nas botas, couro no peito); "body" é sem a peça.
-- **items**: kind é weapon (na mão), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem.
+- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele).
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
-- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry, hurt e die (padrão: todas). **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
+- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem tem escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
 
 Para cada personagem saem <nome>_<movimento>.png, <nome>_<movimento>_fx.png (rastro, impacto e poeira, para desenhar por cima), <nome>.json e **<nome>_preview.png**, um PNG animado com todos os movimentos: abra no navegador para aprovar antes de ir para a engine.
@@ -260,7 +260,7 @@ desenhar(a.file, coluna * a.cell[0], linha * a.cell[1], a.cell[0], a.cell[1], he
 
 Use filtro Nearest e desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento.
 
-attack, thrust, cast e parry têm também **event**: o quadro em que o golpe acerta ou a magia sai (frame) e o lugar, em pixels a partir do anchor, em cada direção (points). É ali que o jogo causa o dano e solta o seu efeito:
+attack, thrust, cast, parry e block têm também **event**: o quadro em que o golpe acerta ou a magia sai (frame) e o lugar, em pixels a partir do anchor, em cada direção (points). É ali que o jogo causa o dano e solta o seu efeito:
 
 ~~~js
 if (quadro === a.event.frame) soltar('orb', heroi.x + a.event.points.se[0], heroi.y + a.event.points.se[1]);
@@ -291,7 +291,8 @@ Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop"
 ### Limites
 
 - Uma folha errada é recusada, mas uma folha aceita ainda precisa do seu olho: o forge confere pose, tamanho e posição, não se o rosto ficou bonito.
-- **Saia longa e robe** não funcionam (as pernas precisam aparecer separadas), e **escudo** ainda não existe.
+- **Robe e saia longa** se movem como tecido, da cintura até a barra. A barra pode ficar entre o joelho e o tornozelo, e as duas botas têm que aparecer embaixo dela: um robe que arrasta no chão é recusado. O tecido é uma peça fechada, sem fenda. Uma saia acima do joelho fica presa às coxas.
+- O **escudo** fica sempre no braço esquerdo e a arma na mão direita. Nas camadas, ele fica inteiro na frente ou atrás do corpo, conforme a direção.
 - Cabelo que cai sobre os ombros acompanha a cabeça em uma peça só. Para balançar, peça o rabo de cavalo ou a trança como item hair. Cabelo da mesma cor da roupa não dá para separar.
 - Sem a folha em diagonal, as direções se, sw, ne e nw usam o rosto do perfil ou da frente, com menos qualidade.
 - As folhas de um personagem têm que ter a mesma pose e o mesmo corpo: por isso os passos 2 a 4 usam a primeira folha como referência.
@@ -398,7 +399,7 @@ asset-forge-2d/
 
 ## Testes
 
-npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros, as camadas juntas formam o personagem inteiro, o acabamento pixel tem tons chapados e o ponto do golpe cai na mão ou na lâmina. Nos efeitos: só as cores pedidas, nenhum pixel meio transparente, repetição sem salto e fim vazio.
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros, as camadas juntas formam o personagem inteiro, o acabamento pixel tem tons chapados, o robe mantém o comprimento e cobre as pernas em todos os movimentos, o escudo acompanha o braço e o ponto do golpe cai na mão, na lâmina ou no escudo. Nos efeitos: só as cores pedidas, nenhum pixel meio transparente, repetição sem salto e fim vazio.
 
 ## Licença
 

@@ -8,8 +8,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (T, reader, motions, fx, prompts) {
 'use strict';
 const { clamp, lerp, smooth, along, Canvas } = T;
-const SLOTS = ['head', 'chest', 'gloves', 'legs', 'boots'], ITEM_KINDS = ['weapon', 'hip', 'cape', 'hair'];
-const GROUP = { torso: 0, head: 1, 'arm.L': 2, 'arm.R': 3, 'leg.L': 4, 'leg.R': 5, weapon: 6, hip: 7, cape: 8, hair: 9 };
+const SLOTS = ['head', 'chest', 'gloves', 'legs', 'boots'], ITEM_KINDS = ['weapon', 'shield', 'hip', 'cape', 'hair'];
+const GROUP = { torso: 0, head: 1, 'arm.L': 2, 'arm.R': 3, 'leg.L': 4, 'leg.R': 5, weapon: 6, hip: 7, cape: 8, hair: 9, shield: 10 };
 const BONE = { torso: 'chest', head: 'head', 'arm.L': 'upper.L', 'arm.R': 'upper.R', 'leg.L': 'thigh.L', 'leg.R': 'thigh.R' };
 /** Camera height in degrees: 0 looks from the side (platform, idle), 90 from the top. */
 const VIEWS = { side: 4, rpg: 26, isometric: 35 };
@@ -70,16 +70,19 @@ function guides(r, name, body, cuts) {
   const full = T.unline(copy(r.img), odd(r.U * 0.0065)), whole = r.whole === r.img ? full : T.unline(copy(r.whole), odd(r.U * 0.0065)), { V, U } = r, C = { front: r.front, back: r.back }, left = r.axis.left, right = r.axis.right;
   // the same body in a picture of another size; small differences are only the way it was drawn
   let scale = 1;
-  if (body) { const q = ['crotch', 'hand', 'pit', 'should'].map((k) => (r.base - r[k]) / (body.r.base - body.r[k])); scale = median(q); if (Math.abs(scale - 1) < 0.025) scale = 1; }
+  if (body) { const q = (r.robe || body.r.robe ? ['hand', 'pit', 'should'] : ['crotch', 'hand', 'pit', 'should']).map((k) => (r.base - r[k]) / (body.r.base - body.r[k])); scale = median(q); if (Math.abs(scale - 1) < 0.025) scale = 1; }
   const H = body ? body.H * scale : r.height, rig = { base: r.base, height: H, front: r.front, left, right }, py = (t) => r.base - t * H, ty = (y) => (r.base - y) / H;
   const cols = (v) => [V[v].x0 - 3, V[v].x1 + 3], memo = new Map(), row = (v, y) => { const q = Math.round(y), key = V[v].x0 * 8192 + q; let e = memo.get(key); if (!e) memo.set(key, (e = T.runs(full, q, ...cols(v)))); return e; };
   const close = U * 0.0116, soft = (fn) => (y) => { const m = fn(y), s = [0, 0]; let n = 0; for (let i = -6; i <= 6; i += 2) { const e = fn(y + i); if (Math.abs(e[0] - m[0]) + Math.abs(e[1] - m[1]) < close) { s[0] += e[0]; s[1] += e[1]; n++; } } return n ? [s[0] / n, s[1] / n] : m; };
   const widest = (v, y, a, b) => { let best = null; for (const e of row(v, y)) { const p = Math.max(a, e[0]), q = Math.min(b, e[1]); if (q - p > 1 && (!best || q - p > best[1] - best[0])) best = [p, q]; } return best || [(a + b) / 2, (a + b) / 2 + 0.5]; };
   const joined = r.pit + U * 0.018; // above this row arm and torso are one: both go a little over the seam
+  // under a robe only the boots are seen. Above the hem a leg is the boot that goes on and gets wider up to the hip
+  const robe = r.robe, shown = robe ? Math.min(robe.low + U * 0.028, r.by(0.05)) : 0, hipY = r.by(0.5), covered = (fn, centre, half) => { if (!robe) return fn; const e = fn(shown); return (y) => { if (y >= shown) return fn(y); const t = clamp((shown - y) / (shown - hipY), 0, 1), c = lerp((e[0] + e[1]) / 2, centre, t), w = lerp((e[1] - e[0]) / 2, half, t); return [c - w, c + w]; }; };
+  const held = (v, fn) => (robe ? (y) => fn(Math.min(y, robe.edge[v])) : fn); // the robe has its whole width down to the hem
   const view = (v) => ({
-    torso: (over) => soft((y) => { const s = along(r.cut, y), o = y < joined ? over : 0; return widest(v, y, C[v] - s - o, C[v] + s + o); }),
+    torso: (over) => held(v, soft((y) => { const s = along(r.cut, y), o = y < joined ? over : 0; return widest(v, y, C[v] - s - o, C[v] + s + o); })),
     arm: (S, over) => soft((y) => { const s = along(r.cut, y), o = y < joined ? over * smooth(r.should - U * 0.032, r.should + U * 0.014, y) : 0; return (S === 'L') === (v === 'front') ? widest(v, y, C[v] + s - o, cols(v)[1]) : widest(v, y, cols(v)[0], C[v] - s + o); }),
-    leg: (S) => soft((y) => ((S === 'L') === (v === 'front') ? widest(v, y, C[v], cols(v)[1]) : widest(v, y, cols(v)[0], C[v]))),
+    leg: (S) => { const s = (S === 'L') === (v === 'front') ? 1 : -1; return covered(soft((y) => (s > 0 ? widest(v, y, C[v], cols(v)[1]) : widest(v, y, cols(v)[0], C[v]))), C[v] + s * U * 0.052, U * 0.05); },
     neck: (wide) => soft((y) => widest(v, y, C[v] - wide, C[v] + wide)),
   });
   const front = view('front'), back = view('back'), profile = soft((y) => { const e = row('left', y); return e.length ? [e[0][0], e[e.length - 1][1]] : [left, left + 1]; });
@@ -90,14 +93,14 @@ function guides(r, name, body, cuts) {
     lines[S] = { arm0: a.map(([y, p, q]) => [y, mirror(VIEW[S], p, q)[0]]), arm1: a.map(([y, p, q]) => [y, mirror(VIEW[S], p, q)[1]]), leg: l.map(([y, x]) => [y, VIEW[S] === 'left' ? x : left + right - x]) };
   }
   const armSide = (S) => (y) => { const a = along(lines[S].arm0, y), b = along(lines[S].arm1, y), m = (a + b) / 2, k = 1 - 0.5 * smooth(r.top - U * 0.01, r.should - U * 0.02, y); return [m + (a - m) * k, m + (b - m) * k]; };
-  const arm0 = r.top - U * 0.03, arm1 = r.hand + U * 0.014, edge = U * 0.0087;
+  const arm0 = r.top - U * 0.03, arm1 = r.hand + U * (r.robe ? 0.034 : 0.014), edge = U * 0.0087;
   // where the boots and the gloves of this sheet begin
   const found = { gloves: border(r, full, 'arm', 0.525, 0.615), boots: border(r, full, 'leg', 0.1, 0.345) }, cut = {};
-  for (const k of ['gloves', 'boots']) { const want = cuts && cuts[k]; cut[k] = want != null ? want : ty(found[k].power > 18 ? found[k].y : r.by(k === 'gloves' ? 0.59 : 0.22)); }
+  for (const k of ['gloves', 'boots']) { const want = cuts && cuts[k] != null ? cuts[k] : robe && k === 'boots' ? 0.2 * r.u : null; cut[k] = want != null ? want : ty(found[k].power > 18 ? found[k].y : r.by(k === 'gloves' ? 0.59 : 0.22)); }
   return {
-    name, r, full, whole, H, rig, py, ty, cut, found, front, back, profile, armSide, scale, hem: ty(r.crotch) + 0.005, topY: V.front.y0, top: ty(V.front.y0),
-    legSide: (S) => (y) => { const p = profile(y); return [Math.max(p[0], along(lines[S].leg, y)), p[1]]; },
-    hidden: (S, x, y) => { if (y < arm0 || y > arm1) return false; const e = armSide(S)(y); return x > e[0] - edge && x < e[1] + edge; },
+    name, r, full, whole, H, rig, py, ty, cut, found, front, back, profile, armSide, scale, robe, shown, skirt: held('left', profile), hem: robe ? ty(Math.max(robe.low, 2 * robe.level - robe.high)) - 0.004 : ty(r.crotch) + 0.005, topY: V.front.y0, top: ty(V.front.y0),
+    legSide: (S) => covered((y) => { const p = profile(y); return [Math.max(p[0], along(lines[S].leg, y)), p[1]]; }, left, U * 0.056),
+    hidden: (S, x, y) => { if (y < arm0 || y > arm1) return false; const e = armSide(S)(y), m = edge + (r.robe ? U * 0.02 * smooth(r.wrist, r.hand, y) : 0); return x > e[0] - m && x < e[1] + m; },
     armTop: (S) => { for (let y = Math.max(r.neck + U * 0.006, r.should - U * 0.05); y < r.should + U * 0.06; y += 2) { const a = front.arm(S, U * 0.019)(y), b = back.arm(S, U * 0.019)(y); if (Math.min(a[1] - a[0], b[1] - b[0]) > U * 0.0116) return y; } return r.should + U * 0.02; },
   };
 }
@@ -114,6 +117,58 @@ function skeletonOf(g) {
       hip: [Math.max(0.03, legX(knee) * 0.74), hip, 0], knee: [legX(knee), knee, legZ(knee)], ankle: [legX(ankle + 0.03), ankle, legZ(ankle + 0.02)] },
     foot: (() => { const e = T.runs(g.full, Math.round(r.base - r.U * 0.008), r.V.left.x0, r.V.left.x1), b = e[e.length - 1] || [r.axis.left - r.U * 0.1, r.axis.left + r.U * 0.05], toe = x(r.axis.left - b[0]), heel = x(r.axis.left - b[1]); return { heel: heel * 0.8, ball: lerp(heel, toe, 0.7) }; })(),
     hand: [x(r.centre(r.wrist)), g.ty(r.wrist) - 0.040 * r.u, z(lerp(r.wrist, r.hand, 0.6))],
+  };
+}
+
+// ---------- cloth around the legs ----------
+
+/** Brightness that separates the drawn folds of a cloth from the cloth. */
+const foldOf = (paint) => { let s = 0, n = 0; for (let i = 0; i < paint.length; i += 4) if (paint[i + 3]) { s += paint[i] * 0.3 + paint[i + 1] * 0.59 + paint[i + 2] * 0.11; n++; } return (s / (n || 1)) * 0.85; };
+
+/**
+ * The lower part of a robe, as cloth. Each column of the surface hangs from the hip: it keeps its length, goes out where a leg pushes it, and below
+ * that place it falls straight again, so the hem goes up in front of a knee. It depends only on the pose, so every frame can be made alone.
+ */
+function robeOf(mesh, rig) {
+  const { rows, columns: N, pos } = mesh, J = rig.joints, u = rig.unit, top = J.hips[1] + 0.02 * u, at = (r, j) => (r * N + j) * 3, hemY = pos[1];
+  let first = 0; while (first < rows && pos[at(first, 0) + 1] < top) first++; // the first row that is not cloth
+  const normal = new Float32Array(first * N * 2), step = new Float32Array(first * N), long = top - hemY;
+  for (let r = 0; r < first; r++) for (let j = 0; j < N; j++) {
+    const a = at(r, (j + N - 1) % N), b = at(r, (j + 1) % N), i = at(r, j), up = at(r + 1, j), x = pos[b + 2] - pos[a + 2], z = pos[a] - pos[b], l = Math.hypot(x, z) || 1, side = x * pos[i] + z * (pos[i + 2]) < 0 ? -1 : 1;
+    normal[(r * N + j) * 2] = (x / l) * side; normal[(r * N + j) * 2 + 1] = (z / l) * side; step[r * N + j] = Math.hypot(pos[i] - pos[up], pos[i + 1] - pos[up + 1], pos[i + 2] - pos[up + 2]);
+  }
+  return (bones, pose, M) => {
+    const out = T.bend(mesh, bones), c = pose.cape || [4, 0, 0, 0], hips = bones[T.B.hips], G = T.mul(T.rotX(pose.pitch || 0), T.rotY(((pose.hips || [0, 0, 0])[1]) * 0.8)), inv = T.transpose(G), local = (p) => T.apply(inv, T.sub(p, hips.at));
+    // the legs, as balls
+    const balls = [];
+    for (const S of ['L', 'R']) {
+      const s = S === 'L' ? 1 : -1, foot = bones[T.B['foot.' + S]], q = ['thigh.', 'shin.', 'foot.'].map((b) => bones[T.B[b + S]].at), toe = T.add(T.apply(foot.M, [J.ankle[0] * s, 0.03 * u, J.ankle[2] + 0.07 * u]), foot.T);
+      for (const [a, b, ra, rb, n] of [[q[0], q[1], 0.064, 0.06, 7], [q[1], q[2], 0.06, 0.052, 7], [q[2], toe, 0.05, 0.036, 3]]) for (let i = 0; i < n; i++) { const t = i / (n - 1), p = T.add(a, T.sub(b, a).map((v) => v * t)); balls.push([...local(p), lerp(ra, rb, t) * u, p[1]]); }
+    }
+    const ground = Math.min(...balls.map((b) => b[4] - b[3])) + 0.004, lift = Math.sin((clamp(c[0], -10, 60) * 0.3 * Math.PI) / 180), sway = Math.sin((clamp(c[1], -30, 30) * 0.5 * Math.PI) / 180), near = new Float32Array(pos.length / 3), eye = [M[6], M[7], M[8]], lying = Math.abs(pose.pitch || 0) > 40, soft = 0.014 * u;
+    const P = [], start = [], held = new Float32Array(N), push = new Float32Array(N), calm = new Float32Array(N), rest = new Float32Array(N * 2);
+    for (let j = 0; j < N; j++) { const i = at(first, j); start.push(local([out[i], out[i + 1], out[i + 2]])); P.push(start[j]); }
+    for (let r = first - 1; r >= 0; r--) {
+      for (let j = 0; j < N; j++) {
+        // where the cloth hangs when nothing touches it: the wind and the movement take the lower part with them
+        const i = at(r, j), q = r * N + j, nx = normal[q * 2], nz = normal[q * 2 + 1], d = top - pos[i + 1], k = d / long, y = P[j][1] - step[q], wave = 0.011 * u * Math.min(1.3, c[2]) * k * Math.sin(3 * Math.atan2(nx, nz) + d * 9 - (c[3] || 0) * 2 * Math.PI);
+        const x = (rest[j * 2] = pos[i] + sway * d * k + nx * wave), z = (rest[j * 2 + 1] = pos[i + 2] - J.hips[2] - lift * d * Math.sqrt(k) + nz * wave);
+        let far = -1; for (const b of balls) { const h = Math.abs(y - b[1]); if (h < b[3]) { const e = (b[0] - x) * nx + (b[2] - z) * nz + Math.sqrt(b[3] * b[3] - h * h) + 0.008 * u; if (e > far) far = e; } }
+        push[j] = Math.max(0.5 * (far + Math.sqrt(far * far + soft * soft)), held[j] * (1 - (step[q] * 1.6) / u)); // below a knee the cloth hangs from it
+      }
+      for (let turn = 0; turn < N / 14; turn++) { for (let j = 0; j < N; j++) calm[j] = (push[(j + N - 1) % N] + push[j] * 2 + push[(j + 1) % N]) / 4; push.set(calm); }
+      for (let j = 0; j < N; j++) {
+        const i = at(r, j), i0 = at(first, j), q = r * N + j, nx = normal[q * 2], nz = normal[q * 2 + 1], ds = step[q], d = top - pos[i + 1], s = start[j], p = P[j];
+        held[j] = lerp(held[j], push[j], 0.35); // no sharp fold
+        const ease = smooth(0, 0.05 * u, d), X = lerp(s[0] + pos[i] - pos[i0], rest[j * 2] + nx * held[j], ease), Z = lerp(s[2] + pos[i + 2] - pos[i0 + 2], rest[j * 2 + 1] + nz * held[j], ease), l = Math.hypot(X - p[0], Z - p[2]) || 1, h = Math.min(ds * 0.94, l);
+        let w = [p[0] + ((X - p[0]) * h) / l, p[1] - Math.sqrt(ds * ds - h * h), p[2] + ((Z - p[2]) * h) / l], v = T.add(T.apply(G, w), hips.at);
+        if (v[1] < ground) { if (!lying) { const o = T.apply(G, [nx, 0, nz]), far = (ground - v[1]) * 0.7; v = [v[0] + o[0] * far, ground, v[2] + o[2] * far]; w = local(v); } else v[1] = ground; }
+        P[j] = w; out[i] = v[0]; out[i + 1] = v[1]; out[i + 2] = v[2];
+        const o = T.apply(G, [nx, 0.15, nz]); near[q] = smooth(0, 0.35, o[0] * eye[0] + o[1] * eye[1] + o[2] * eye[2]) * smooth(0.04, 0.2, d / u);
+      }
+    }
+    out.near = { at: near, by: 0.05 * u }; // seen from outside, nothing of the legs passes through the cloth
+    return out;
   };
 }
 
@@ -148,6 +203,42 @@ function weaponOf(spec, name, rig, inks) {
   const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - guard) * length];
   const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || 1), (a, t, d) => [at[0] + d, at[1] + a * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'hand.R'), group: GROUP.weapon, bone: 'hand.R', hangs: true }));
   return { kind: 'weapon', object: o, build, tip, heel, length };
+}
+
+/**
+ * Shield on the left forearm, drawn from the front and upright. It is a little round, it turns with the arm, and its top stays up.
+ * spec: { image, index, length: its height, back: number of the picture of its back; without it, the back is the same shape in dark tones }
+ */
+function shieldOf(spec, name, rig, inks) {
+  const front = objectOf(spec, name, inks), b = front.box, W = b[2] - b[0], H = b[3] - b[1], J = rig.joints, u = rig.unit, length = spec.length || (W > H * 0.85 ? 0.36 : 0.42), s = length / H, wide = W * s;
+  const behind = spec.back == null ? null : objectOf(Object.assign({}, spec, { index: spec.back }), name, inks);
+  // the back in the tones of the front, darker and with less contrast
+  const plain = (img) => { const d = img.data, out = new Uint8ClampedArray(d.length), m = [0, 0, 0, 0]; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128) { for (let e = 0; e < 3; e++) m[e] += d[i + e]; m[3]++; } const mid = (m[0] + m[1] + m[2]) / (3 * (m[3] || 1)); for (let i = 0; i < d.length; i += 4) { for (let e = 0; e < 3; e++) out[i + e] = lerp(lerp(mid, m[e] / (m[3] || 1), 0.6), d[i + e], 0.22) * 0.5; out[i + 3] = d[i + 3]; } return { width: img.width, height: img.height, data: out, scale: img.scale }; };
+  const colors = (o) => o.tones.colors, tones = inks && T.tones(colors(front).concat(behind ? colors(behind) : T.palette([plain({ width: 1, height: colors(front).length, data: Uint8ClampedArray.from(colors(front).flatMap((c) => [...c, 255])) })], 4, 24)));
+  const arm = (bones, S) => { const at = (bone, q) => { const e = bones[T.B[bone + S]]; return T.add(T.apply(e.M, q), e.T); }; return [at('fore.', J.elbow), at('fore.', J.wrist)]; };
+  /** Where it is in a pose: its middle, and the directions across, up and out. */
+  const held = (bones) => {
+    const [a, c] = arm(bones, 'L'), f = T.sub(c, a), l = Math.hypot(...f), F = f.map((v) => v / l), chest = bones[T.B.chest].M, out = T.apply(chest, [0.8, 0, 0.6]), k = out[0] * F[0] + out[1] * F[1] + out[2] * F[2];
+    let n = out.map((v, i) => v - F[i] * k), m = Math.hypot(...n) || 1; n = n.map((v) => v / m);
+    const top = T.apply(chest, [0, 1, 0]), q = top[0] * n[0] + top[1] * n[1] + top[2] * n[2]; let up = top.map((v, i) => v - n[i] * q); m = Math.hypot(...up) || 1; up = up.map((v) => v / m);
+    const x = [up[1] * n[2] - up[2] * n[1], up[2] * n[0] - up[0] * n[2], up[0] * n[1] - up[1] * n[0]], mid = a.map((v, i) => lerp(v, c[i], 0.72) + n[i] * 0.045 * u);
+    return { mid, x, up, n };
+  };
+  const build = (pixels) => {
+    const img = scaled(front, pixels * length * 2), rows = Math.max(24, Math.ceil(pixels * length * 1.8)), columns = Math.max(16, Math.ceil(pixels * wide * 1.8)), bulge = Math.min(wide, length) * 0.2;
+    // the two sides meet at the edge of the picture
+    const far = new Float32Array((rows + 1) * (columns + 1)).fill(99), id = (r, j) => r * (columns + 1) + j, inside = (r, j) => { const X = Math.round(lerp(b[0] + 1, b[2] - 2, j / columns)), Y = Math.round(lerp(b[1] + 1, b[3] - 2, r / rows)); return r > 0 && j > 0 && r < rows && j < columns && front.full.data[(Y * front.full.width + X) * 4 + 3] >= 128; };
+    for (let r = 0; r <= rows; r++) for (let j = 0; j <= columns; j++) far[id(r, j)] = inside(r, j) ? Math.min(99, r ? far[id(r - 1, j)] + 1 : 0, j ? far[id(r, j - 1)] + 1 : 0) : 0;
+    for (let r = rows; r >= 0; r--) for (let j = columns; j >= 0; j--) far[id(r, j)] = Math.min(far[id(r, j)], r < rows ? far[id(r + 1, j)] + 1 : 0, j < columns ? far[id(r, j + 1)] + 1 : 0);
+    const thick = (u1, t) => Math.min(0.016, (far[id(Math.round(t * rows), Math.round(((u1 + 1) / 2) * columns))] / (pixels * 1.8)) * 1.4), place = (side) => (u1, t) => [(u1 * wide) / 2, (0.5 - t) * length, bulge * (0.5 - 0.85 * u1 * u1 - 0.25 * (2 * t - 1) ** 2) + (side * thick(u1, t)) / 2];
+    const back = behind ? scaled(behind, pixels * length * 2) : plain(img), faces = [T.plate({ img, box: b, rows, columns, place: place(1) })[0], T.plate({ img: back, box: behind ? [behind.box[2], behind.box[1], behind.box[0], behind.box[3]] : b, rows, columns, place: place(-1) })[0]];
+    return faces.map((mesh) => ({ mesh: T.attach(rig, mesh, 'fore.L'), group: GROUP.shield, bone: 'hips', hangs: true, bias: (yaw) => 0.09 * u * Math.max(0, Math.cos((yaw * Math.PI) / 180)), /* in front of the chin */ pts: (bones) => {
+      const h = held(bones), out = new Float32Array(mesh.pos.length);
+      for (let i = 0; i < out.length; i += 3) for (let e = 0; e < 3; e++) out[i + e] = h.mid[e] + h.x[e] * mesh.pos[i] + h.up[e] * mesh.pos[i + 1] + h.n[e] * mesh.pos[i + 2];
+      return out;
+    } }));
+  };
+  return { kind: 'shield', object: Object.assign({}, front, { tones }), build, middle: (bones) => { const h = held(bones); return h.mid.map((v, e) => v + h.n[e] * 0.05); } };
 }
 
 /** Object that hangs from the belt at the left side: a scabbard, a quiver, a bag. */
@@ -260,7 +351,7 @@ function create(spec) {
   const rig = skeletonOf(base), u = rig.unit, neck = base.ty(base.r.neck);
   for (const [name, e] of Object.entries(spec.sets || {})) { if (name === 'body') throw new Error('"body" is the name of the sheet without equipment'); sheets[name] = load(name, entry(e), base); }
   const items = {};
-  for (const [name, e] of Object.entries(spec.items || {})) items[name] = pick({ weapon: weaponOf, hip: hipOf, cape: capeOf, hair: hairOf }, e && e.kind, 'kind of item')(e, name, rig, LOOK.flat ? (im) => inks(im, 14) : null);
+  for (const [name, e] of Object.entries(spec.items || {})) items[name] = pick({ weapon: weaponOf, shield: shieldOf, hip: hipOf, cape: capeOf, hair: hairOf }, e && e.kind, 'kind of item')(e, name, rig, LOOK.flat ? (im) => inks(im, 14) : null);
 
   // colour of the skin, to leave the neck out of a collar
   const skin = (() => { const g = base, s = [0, 0, 0, 0]; for (let y = base.r.neck - 3; y <= base.r.neck + 3; y++) for (const q of T.runs(g.full, y, g.r.V.front.x0, g.r.V.front.x1)) for (let x = Math.round(lerp(q[0], q[1], 0.3)); x <= lerp(q[0], q[1], 0.7); x++) { const i = (Math.round(y) * g.full.width + x) * 4; for (let e = 0; e < 3; e++) s[e] += g.full.data[i + e]; s[3]++; } return s.slice(0, 3).map((v) => v / (s[3] || 1)); })();
@@ -317,11 +408,12 @@ function create(spec) {
     const shape = arm ? { front: g.front.arm(S, over), back: g.back.arm(S, over), side: g.armSide(S), round: 2.3, sides: { [S]: 1 } }
       : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden }
       : kind === 'head' ? { front: g.front.neck(s.wide || g.H), back: g.back.neck(s.wide || g.H), side: g.profile, round: 2.2, sides: { L: 1, R: 1 } }
-      : { front: g.front.torso(over), back: g.back.torso(over), side: g.profile, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden };
+      : { front: g.front.torso(over), back: g.back.torso(over), side: g.skirt, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden, hem: g.robe && g.robe.hem, even: g.robe && g.robe.even, hemEdge: U * 0.009 };
     const o = Object.assign({ rig: g.rig, img: small(g), columns }, shape, s), px = (v) => v * g.H;
     o.from = s.fromY != null ? s.fromY : g.py(s.from); o.to = s.toY != null ? s.toY : g.py(s.to); o.capFrom = s.capFrom ? px(s.capFrom) : 0; o.capTo = s.capTo ? px(s.capTo) : 0;
     o.rows = Math.max(2, Math.ceil((Math.abs(o.from - o.to) / g.H) * HEIGHT * 1.9));
-    return { mesh: T.attach(rig, T.tube(o), kind), group: GROUP[kind], bone: BONE[kind] };
+    if (leg && g.robe) o.paintY = (y) => Math.max(y, g.shown);
+    return { mesh: T.attach(rig, T.tube(o), g.robe && kind === 'torso' ? 'robe' : kind), group: GROUP[kind], bone: BONE[kind] };
   };
   const LR = ['L', 'R'], bare = (g) => g === base, built = new Map(), once = (key, fn) => { let v = built.get(key); if (!v) built.set(key, (v = fn())); return v; };
   // the glove and the boot of each set begin at another height: sleeves and trousers end there, and the body shows where there is a gap
@@ -329,7 +421,7 @@ function create(spec) {
   const parts = {
     head: (g) => [make(g, 'head', { from: neck - 0.017 * u, to: neck + 0.022 * u, diagonal: diagonals(g) }), Object.assign(make(g, 'head', { from: neck - 0.017 * u, toY: g.topY + 1, capTo: 0.004, clampY: [g.topY + 1, 1e6], diagonal: diagonals(g) }), { stamp: faceOf(g) })],
     chest: (g, end) => {
-      const out = [make(g, 'torso', { from: g.hem, to: neck - 0.011 * u, capTo: 0.006 })], sleeve = bare(g) ? end : Math.max(g.cut.gloves, end);
+      const body = make(g, 'torso', { from: g.hem, to: neck - 0.011 * u, capTo: 0.006 }), out = [g.robe ? Object.assign(body, { mesh: Object.assign(body.mesh, { lit: 0.06, fold: foldOf(body.mesh.paint[2]) }), pts: robeOf(body.mesh, rig) }) : body], sleeve = bare(g) ? end : Math.max(g.cut.gloves, end);
       if (!bare(g)) out.push(Object.assign(make(g, 'head', { wide: g.r.U * 0.06, from: neck - 0.02 * u, to: neck + 0.01 * u, grow: 0.06, drop: isSkin }), { bone: 'chest' }));
       for (const S of LR) out.push(make(g, 'arm.' + S, { from: sleeve - 0.006, toY: g.armTop(S), capTo: 0.0094 }));
       if (!bare(g) && end < g.cut.gloves - 0.004) for (const S of LR) out.push(make(base, 'arm.' + S, { from: end - 0.006, to: g.cut.gloves }));
@@ -337,10 +429,17 @@ function create(spec) {
     },
     gloves: (g, end) => LR.map((S) => make(g, 'arm.' + S, { fromY: g.r.hand + 1, to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 })),
     legs: (g, end) => {
+      if (g.robe && !base.robe) g = base; // the drawing does not show these legs: the body has them
       const stop = bare(g) ? end : Math.max(g.cut.boots, end), line = g.py(g.cut.boots + 0.006), out = LR.map((S) => make(g, 'leg.' + S, { from: Math.min(stop, end) - 0.025, to: rig.joints.hip[1], clampY: bare(g) ? null : [g.py(g.hem - 0.013), 1e6], grow: -0.02, paintY: bare(g) ? null : (y) => Math.min(y, line) }));
       return out;
     },
     boots: (g, end) => LR.map((S) => make(g, 'leg.' + S, { fromY: g.r.base + 1, to: end, grow: bare(g) ? 0 : 0.03 })),
+  };
+  /** A leg that is covered by a robe: it lies deeper, so that nothing of it passes through the cloth, and what is always covered is left out. */
+  const under = (p) => {
+    const pos = p.mesh.pos, near = new Float32Array(pos.length / 3), paint = p.mesh.paint.map((q) => q.slice());
+    for (let i = 0; i < near.length; i++) { const y = pos[i * 3 + 1] / u; near[i] = lerp(0.35, 1, smooth(0.1, 0.26, y)); if (y > 0.37) for (const q of paint) q[i * 4 + 3] = 0; }
+    return Object.assign({}, p, { mesh: Object.assign({}, p.mesh, { near, paint }), bias: -0.14 * u });
   };
   const sheetOf = (name) => pick(sheets, name, 'set');
   /** Parts of an outfit, by slot: { head, chest, gloves, legs, boots: name of a set, items: [names] }. What is missing is the body. */
@@ -352,11 +451,12 @@ function create(spec) {
     const glove = bare(gloves) ? (bare(chest) ? wrist : chest.cut.gloves) : gloves.cut.gloves, boot = bare(boots) ? (bare(legs) ? low * 2.2 : legs.cut.boots) : boots.cut.boots;
     const ends = { chest: glove, gloves: glove, legs: boot, boots: boot };
     for (const k of SLOTS) out[k] = once(k + ':' + want[k] + ':' + (ends[k] || 0).toFixed(4), () => parts[k](sheetOf(want[k]), ends[k]));
+    if (chest.robe) for (const k of ['legs', 'boots']) out[k] = once(k + ':under:' + want[k] + ':' + ends[k].toFixed(4), () => out[k].map(under));
     const used = ((o && o.items) || []).map((n) => [n, pick(items, n, 'item')]), hip = used.filter((e) => e[1].kind === 'hip').map((e) => e[1]);
     for (const [n, e] of used) out['item:' + n] = once('item:' + n + ':' + hip.length, () => e.build(HEIGHT, { hip }));
-    const w = used.find((e) => e[1].kind === 'weapon');
+    const w = used.find((e) => e[1].kind === 'weapon'), sh = used.find((e) => e[1].kind === 'shield');
     const inked = LOOK.flat ? once('tones:' + JSON.stringify(want) + used.map((e) => e[0]), () => T.tones([...new Map(SLOTS.map((k) => (small(sheetOf(want[k])), sheetOf(want[k]).tones)).concat(used.map((e) => e[1].object.tones)).flatMap((t) => t.colors).map((c) => [c.join(), c])).values()])) : null;
-    return { slots: out, parts: Object.values(out).flat(), weapon: w ? w[1] : null, tones: inked };
+    return { slots: out, parts: Object.values(out).flat(), weapon: w ? w[1] : null, shield: sh ? sh[1] : null, tones: inked };
   };
 
   // room for the longest weapon in any direction; the sheets are cut to what is really used
@@ -399,7 +499,7 @@ function create(spec) {
       if (to - from > 0.01) { const path = []; for (let k = 0; k <= 18; k++) { const s = place(lerp(from, to, k / 18)); path.push([s.point('hand.R', w.heel), s.point('hand.R', w.tip)]); } put(fx.trail(path, full), SIZE / 2, SIZE / 2); }
     }
     if (w && P.pierce != null) { const v = age(P.pierce, 150); if (v != null) { const s = place(P.pierce + 0.02), p = s.point('hand.R', mid(-0.4)), q = s.point('hand.R', mid(1.45)); put(fx.pierce(p, q, v, Object.assign({ thick: S * 0.03 }, full)), SIZE / 2, SIZE / 2); } }
-    if (w && P.hit) { const h = P.hit, v = age(h.time, 330); if (v != null) { const p = place(h.time).point('hand.R', mid(h.at)), e = fx.impact({ size: Math.max(16, Math.round(S * h.size)), frames: N, colors: colors.hit, sparks: h.sparks, tilt: h.tilt, seed: 5 }); put(e.frames[Math.floor(v * N)], p[0], p[1]); } }
+    if (P.hit && (P.hit.on === 'shield' ? d.shield : w)) { const h = P.hit, v = age(h.time, 330); if (v != null) { const o = place(h.time), p = h.on === 'shield' ? o.seen(d.shield.middle(o.bones)) : o.point('hand.R', mid(h.at)), e = fx.impact({ size: Math.max(16, Math.round(S * h.size)), frames: N, colors: colors.hit, sparks: h.sparks, tilt: h.tilt, seed: 5 }); put(e.frames[Math.floor(v * N)], p[0], p[1]); } }
     for (const [s0, D] of P.steps || []) {
       const since = a.loop ? t - s0 - Math.floor(t - s0) : t - s0, v = (since * a.duration) / 330, size = Math.max(16, Math.round(S * 0.41));
       if (v < 0 || v >= 1) continue;
@@ -446,7 +546,7 @@ function create(spec) {
   const plan = (o, more) => {
     const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 8192 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
     if (odd1.length) throw new Error('Unknown option: ' + odd1.join(', ') + ' (have ' + known.join(', ') + ')');
-    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = s.animations || Object.keys(table);
+    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = s.animations || Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || Object.values(items).some((e) => e.kind === 'shield'));
     if (!(s.fps >= 4 && s.fps <= 60)) throw new Error('fps must be from 4 to 60, got ' + s.fps);
     return { s, pitch, dirs, yaws: dirs.map((d) => pick(YAW, d, 'direction')), anims: names.map((n) => Object.assign({}, move(n), move(n).frames(s.fps))), colors: Object.assign({ blade: 'steel', hit: 'ember', ground: 'dust' }, s.colors), style: look(s) };
   };
@@ -467,8 +567,8 @@ function create(spec) {
     const made = assemble(list, p), info = manifest(p, made, { name, outfit: p.s.outfit || {} });
     // when and where the blow lands, from the anchor, in each direction: the place for an effect of the game
     for (const a of p.anims) if (a.event) {
-      const { time, at } = a.event, W = d.weapon, J = rig.joints.wrist, right = at !== 'hand.L', palm = [J[0] * (right ? -1 : 1), J[1] - 0.045 * rig.unit, J[2]], spot = at === 'weapon' && W ? W.heel.map((v, e) => lerp(v, W.tip[e], 0.7)) : palm;
-      const points = Object.fromEntries(p.dirs.map((dir, i) => { const q = T.place(d.parts, { rig, pose: a.at(time, p.yaws[i]), yaw: p.yaws[i], pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }).point(right ? 'hand.R' : 'hand.L', spot); return [dir, [Math.round(q[0] - SIZE / 2), Math.round(q[1] - GROUND)]]; }));
+      const { time, at } = a.event, W = d.weapon, J = rig.joints.wrist, right = at !== 'hand.L' && at !== 'shield', palm = [J[0] * (right ? -1 : 1), J[1] - 0.045 * rig.unit, J[2]], spot = at === 'weapon' && W ? W.heel.map((v, e) => lerp(v, W.tip[e], 0.7)) : palm;
+      const points = Object.fromEntries(p.dirs.map((dir, i) => { const e = T.place(d.parts, { rig, pose: a.at(time, p.yaws[i]), yaw: p.yaws[i], pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }), q = at === 'shield' && d.shield ? e.seen(d.shield.middle(e.bones)) : e.point(right ? 'hand.R' : 'hand.L', spot); return [dir, [Math.round(q[0] - SIZE / 2), Math.round(q[1] - GROUND)]]; }));
       info.animations[a.name].event = { frame: a.times.reduce((best, t, i) => (Math.abs(t - time) < Math.abs(a.times[best] - time) ? i : best), 0), points };
     }
     for (const a of p.anims) { info.animations[a.name].file = name + '_' + a.name + '.png'; if (made.files[name + '_' + a.name + '_fx.png']) info.animations[a.name].effects = name + '_' + a.name + '_fx.png'; }
@@ -517,7 +617,8 @@ function create(spec) {
     const made = assemble(list, p);
     for (const L of all) { info[L.id] = { slot: L.slot, files: {} }; for (const a of p.anims) { const f = name + L.id + '_' + a.name + '.png'; if (made.files[f]) info[L.id].files[a.name] = f; } }
     // what hangs behind is drawn first when the figure looks at the camera, and last when it looks away
-    const order = Object.fromEntries(p.dirs.map((d) => [d, (Math.cos((YAW[d] * Math.PI) / 180) < -0.3 ? ['weapon', 'legs', 'boots', 'chest', 'head', 'gloves', 'hip', 'cape', 'hair'] : ['hair', 'cape', 'legs', 'boots', 'chest', 'head', 'hip', 'weapon', 'gloves']).filter((k) => all.some((L) => L.slot === k))]));
+    const near = (d) => { const a = (YAW[d] * Math.PI) / 180; return Math.cos(a) * 0.6 - Math.sin(a) * 0.8 > -0.2; }; // the side of the shield
+    const order = Object.fromEntries(p.dirs.map((d) => [d, (near(d) ? [] : ['shield']).concat(Math.cos((YAW[d] * Math.PI) / 180) < -0.3 ? ['weapon', 'legs', 'boots', 'chest', 'head', 'gloves', 'hip', 'cape', 'hair'] : ['hair', 'cape', 'legs', 'boots', 'chest', 'head', 'hip', 'weapon', 'gloves'], near(d) ? ['shield'] : []).filter((k) => all.some((L) => L.slot === k))]));
     return { files: made.files, manifest: manifest(p, made, { layers: info, order }), warnings: made.warnings };
   };
 

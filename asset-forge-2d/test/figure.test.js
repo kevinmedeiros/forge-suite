@@ -10,7 +10,7 @@ const forge = require('../src/index');
 const reader = require('../src/generators/sheetread');
 const motions = require('../src/generators/motions');
 const turn = require('../src/generators/turnaround');
-const { sheet, objects, BODY, STEEL } = require('../test-helpers/mannequin');
+const { sheet, objects, shield, BODY, STEEL, ROBE } = require('../test-helpers/mannequin');
 
 const { figure } = forge;
 const CLI = path.join(__dirname, '..', 'bin', 'asset-forge-2d.js');
@@ -91,6 +91,17 @@ test('the arm of a profile is found, also when it hangs straight down', () => {
 test('green inside the drawing is not background', () => {
   const colors = Object.assign({}, STEEL, { chest: [40, 130, 62] }), g = figure.create({ height: 48, body: sheet({ colors }) }).sheets.body, i = (Math.round(g.py(0.7)) * g.full.width + Math.round(g.r.front)) * 4, p = g.full.data.subarray(i, i + 4);
   assert.ok(p[3] === 255 && p[1] > p[0] * 2 && p[1] > p[2] * 1.6, 'the coat is ' + [...p]);
+});
+
+test('a robe is found with its hem, and one that hides the feet is refused', () => {
+  for (const [name, o] of Object.entries({ long: { robe: 0.11 }, short: { robe: 0.24 }, 'big head': { robe: 0.12, head: 1.9 }, noisy: { robe: 0.11, noise: 14 }, 'other order': { robe: 0.11, swap: true } })) {
+    const r = reader.read(sheet(o)), top = 0.872 + 0.128 * (o.head || 1);
+    assert.ok(r.ok && r.robe, name + ': ' + JSON.stringify(r.problems));
+    for (const v of ['front', 'left', 'back', 'right']) near((r.base - r.robe.hem[v]((r.V[v].x0 + r.V[v].x1) / 2)) / r.height, o.robe / top, 0.012, name + ' ' + v + ' hem');
+    near((r.base - r.hand) / r.height, 0.46 / top, 0.02, name + ' hand');
+  }
+  assert.equal(reader.read(sheet()).robe, null);
+  const hidden = figure.check(sheet({ robe: 0.02 })); assert.ok(!hidden.ok && /boots/.test(hidden.problems.find((p) => p.level === 'error').fix));
 });
 
 test('the gloves and the boots begin where the drawing changes', () => {
@@ -213,6 +224,42 @@ test('layers put together are the figure rendered at once', () => {
   }
 });
 
+test('a robe moves as cloth: it keeps its length, covers the legs and never jumps', () => {
+  const c = figure.create({ height: 64, body: sheet({ height: 480, colors: STEEL }), sets: { robe: sheet({ height: 480, robe: 0.12 }) } }), d = c.dress({ chest: 'robe' }), [cloth] = d.slots.chest, N = cloth.mesh.columns, M = turn.camera(0, 26), rows = Math.round(cloth.mesh.rows * 0.4);
+  const at = (a, t) => { const pose = a.at(t, 0), q = cloth.pts(turn.posed(c.rig, pose), pose, M); assert.ok(q.every(Number.isFinite), a.name + ' ' + t); return q; }, far = (p, q, i, j) => Math.hypot(p[i] - q[j], p[i + 1] - q[j + 1], p[i + 2] - q[j + 2]);
+  for (const name of Object.keys(figure.MOTIONS)) {
+    const a = c.motion(name), n = 60; let last = null;
+    for (let k = 0; k <= n; k++) {
+      const q = at(a, k / n); let jump = 0, low = 1;
+      if (last) for (let i = 0; i < q.length; i += 3) jump = Math.max(jump, far(q, last, i, i));
+      for (let i = 1; i < N * rows * 3; i += 3) low = Math.min(low, q[i]);
+      assert.ok(jump < 0.14, name + ' ' + k + ' jumps ' + jump.toFixed(3));
+      if (name !== 'die') assert.ok(low > -0.03, name + ' ' + k + ' is under the ground: ' + low.toFixed(3));
+      last = q;
+    }
+    if (a.loop) { const p = at(a, 0), q = at(a, 1); for (let i = 0; i < p.length; i += 3) assert.ok(far(p, q, i, i) < 1e-3, name + ' closes'); }
+  }
+  // a column keeps its length, also over a raised knee
+  const q = at(c.motion('run'), 0.3), long = (p) => { let s = 0; for (let r = 0; r < rows; r++) s += far(p, p, r * N * 3, (r + 1) * N * 3); return s; }; near(long(q) / long(cloth.mesh.pos), 1, 0.06, 'length');
+  // the trousers of the body are green: nothing of them passes through the cloth
+  const green = (im) => { let n = 0; for (let i = 0; i < im.data.length; i += 4) if (im.data[i + 3] && im.data[i + 1] > im.data[i] + 18 && im.data[i + 1] > im.data[i + 2] + 18) n++; return n; };
+  for (const animation of ['walk', 'run', 'attack', 'thrust']) for (const direction of ['s', 'e', 'n', 'w']) for (const time of [0, 0.3, 0.55, 0.8]) {
+    const o = { animation, direction, time }, all = green(c.still(o)), seen = green(c.still(Object.assign({ outfit: { chest: 'robe', boots: 'robe' } }, o)));
+    assert.ok(all > 30 && seen <= all * 0.08, animation + ' ' + direction + ' ' + time + ': ' + seen + ' of ' + all + ' pixels of the trousers are seen');
+  }
+});
+
+test('a shield turns with the arm, and the blow lands on it', () => {
+  const c = figure.create({ height: 64, body: sheet({ height: 480 }), items: { wall: { kind: 'shield', image: shield() } } }), outfit = { items: ['wall'] }, blue = (im) => { let n = 0; for (let i = 0; i < im.data.length; i += 4) if (im.data[i + 3] && im.data[i + 2] > im.data[i] + 50) n++; return n; }, see = (direction, animation, time) => blue(c.still({ outfit, direction, animation: animation || 'idle', time: time || 0 }));
+  assert.ok(see('sw') > 150 && see('w') > 150 && see('s') > 70, 'its front: ' + [see('sw'), see('w'), see('s')]);
+  assert.ok(see('e') < see('w') * 0.3, 'from the other side there is only the back');
+  assert.ok(see('s', 'block', 0.4) > see('s') * 1.3, 'it goes up in front of the body');
+  const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: 0.4, direction: d });
+  for (const d of ['s', 'w']) { const p = im(d), i = ((c.ground + e.points[d][1]) * p.width + Math.round(c.size / 2) + e.points[d][0]) * 4; assert.ok(p.data[i + 2] > p.data[i] + 50, d + ': the point is on the shield'); }
+  const L = c.layers(o).manifest; assert.equal(L.layers.item_wall.slot, 'shield'); assert.equal(L.order.s.at(-1), 'shield'); assert.equal(L.order.e[0], 'shield');
+  const plain = { directions: 1, fps: 4, view: 'side' }; assert.ok(c.render(plain).manifest.animations.block, 'with a shield'); assert.ok(!hero().render(plain).manifest.animations.block, 'without one');
+});
+
 test('the pixel look has flat tones, lines and the same shape', () => {
   const spec = { height: 64, body: sheet({ height: 480 }), sets: { steel: sheet({ height: 480, colors: STEEL, grow: 0.008 }) }, items: { sword: { kind: 'weapon', image: objects(), index: 0 } } }, c = figure.create(Object.assign({ look: 'pixel' }, spec)), o = { outfit: { set: 'steel', items: ['sword'] }, animation: 'walk', time: 0.2 };
   for (const direction of ['s', 'e', 'nw']) {
@@ -260,6 +307,9 @@ test('prompts have the conditions that the reader checks', () => {
   for (const t of ['#00FF00', 'front view', 'left profile', 'back view', 'right profile', 'A-pose', 'a tired baker.', 'No cape, no weapon', 'same head height']) assert.ok(character.includes(t), t);
   assert.ok(!character.includes('baker..'));
   assert.match(P.equipment({ equipment: 'red boots' }), /exactly the same places[^]+red boots/);
+  assert.match(character, /Trousers or separate legs/);
+  for (const t of [P.character({ character: 'a mage', robe: true }), P.equipment({ equipment: 'a long robe', robe: true })]) assert.ok(/hem is at the height of the ankles/.test(t) && !/between them from the thighs/.test(t) && !/no long skirt/.test(t), t);
+  assert.match(P.body({ robe: true }), /which the robe covered, are now visible/);
   assert.match(P.diagonal({ equipment: true }), /Image 2 shows the same character/);
   assert.match(P.items({ items: ['a sword', 'a cape'] }), /2 separate object[^]+1\) a sword\.\n2\) a cape\./);
   for (const k of Object.keys(P.STYLES)) assert.ok(P.character({ character: 'x', style: k }).includes('Style: ' + P.STYLES[k]), k);
@@ -303,7 +353,7 @@ test('CLI: ask for a sheet, check it and make the character', () => {
   for (const [args, status, message] of [
     [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, look, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
     [['figure', 'missing.json'], 1, /Picture not found: .*none\.png/], [['figure', 'nothing.json'], 1, /file not found/], [['figure'], 2, /needs a JSON file/], [['prompt'], 2, /needs a step: character, body, equipment, diagonal, items/], [['prompt', 'character'], 2, /needs --character/],
-    [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
+    [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['prompt', 'items', '--items', 'a sword', '--robe'], 2, /--robe is for prompt character, body and equipment/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
   ]) { const r = cli(...args); assert.equal(r.status, status, args.join(' ') + ': ' + r.stderr); assert.match(r.stderr, message); assert.ok(!/\n\s+at .+:\d+:\d+/.test(r.stderr), r.stderr); }
   fs.rmSync(dir, { recursive: true, force: true });
 });

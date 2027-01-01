@@ -87,6 +87,18 @@ const guard = (arm, hand, late) => [
   [0.72, { root: [0, -0.038, -0.006], spine: [5, -9, 0], head: [0, 8, 0], armR: [arm[0] - 6, arm[1] + 3, arm[2], 0], armL: [38, 16, 70, 0], handR: hand }],
   [1, {}],
 ];
+// the shield goes up, the blow pushes the whole body back, and the knees stop it
+const BLOCK = [
+  [0, {}],
+  [0.14, { root: [0, -0.05, -0.006], hips: [0, -12, 0], spine: [8, -14, 0], head: [-2, 14, 0], armR: [2, 27, 42, 0], armL: [34, 10, 74, -30], handR: [44, 34, 0] }],
+  [0.28, { root: [0, -0.082, 0.02], hips: [2, -18, 0], spine: [12, -14, 0], head: [-5, 20, 0], armR: [-14, 30, 54, 0], armL: [62, 4, 92, -58], handR: [46, 30, 0], footL: [0.012, 0, 0.16, 0, 4], footR: [0.014, 0, -0.1, 0, 32] }],
+  [0.36, { root: [0, -0.084, 0.022], hips: [2, -18, 0], spine: [12, -14, 0], head: [-5, 20, 0], armR: [-15, 30, 55, 0], armL: [64, 4, 92, -59], handR: [46, 30, 0], footL: [0.012, 0, 0.16, 0, 4], footR: [0.014, 0, -0.1, 0, 32] }],
+  [0.43, { root: [0, -0.098, -0.042], hips: [-2, -22, 0], spine: [-4, -22, -3], head: [4, 26, 0], armR: [-20, 36, 60, 0], armL: [52, 6, 112, -56], handR: [46, 26, 0], footL: [0.012, 0, 0.16, 8, 4], footR: [0.014, 0, -0.1, 0, 32] }],
+  [0.56, { root: [0, -0.104, -0.03], hips: [0, -20, 0], spine: [6, -18, -1], head: [-1, 23, 0], armR: [-16, 32, 56, 0], armL: [58, 5, 100, -58], handR: [46, 28, 0], footL: [0.012, 0, 0.16, 0, 4], footR: [0.014, 0, -0.1, 0, 32] }],
+  [0.74, { root: [0, -0.066, 0], hips: [1, -14, 0], spine: [9, -15, 0], head: [-3, 18, 0], armR: [-4, 28, 44, 0], armL: [52, 9, 84, -44], handR: [46, 33, 0], footL: [0.012, 0, 0.16, 0, 4], footR: [0.014, 0, -0.1, 0, 29] }],
+  [0.88, { root: [0, -0.038, 0], spine: [6, -16, 0], armR: [5, 26, 34, 0], armL: [28, 16, 58, -16], footL: [0.012, 0.016, 0.125, 3, 4] }],
+  [1, {}],
+];
 // the free hand gathers the light at the chest, and opens to the front
 const CAST = [
   [0, {}],
@@ -123,8 +135,8 @@ const DIE = [
 
 /**
  * duration: milliseconds. rate: part of the frames per second that it needs (a slow movement needs fewer). wind: how hard the air pushes the cape.
- * effects, in time from 0 to 1: trail [from, to] and pierce follow the blade; hit { time, at: place on the blade }; steps: when each foot touches the ground; fall.
- * event: { time, at: 'weapon' or 'hand.L' }: when and where the blow lands or the spell leaves; the game puts its own effect there.
+ * effects, in time from 0 to 1: trail [from, to] and pierce follow the blade; hit { time, at: place on the blade, or on: 'shield' }; steps: when each foot touches the ground; fall.
+ * event: { time, at: 'weapon', 'shield' or 'hand.L' }: when and where the blow lands or the spell leaves; the game puts its own effect there.
  */
 const MOTIONS = {
   idle: { duration: 2400, rate: 0.5, loop: true, pose: idle, wind: 0 },
@@ -135,6 +147,7 @@ const MOTIONS = {
   cast: { duration: 1050, keys: CAST, event: { time: 0.52, at: 'hand.L' } },
   // seen from the left front, a blade that crosses the body points to the camera: there the guard is upright
   parry: { duration: 800, keys: guard([66, 6, 48, 0], [14, -62, 0], -8), by: { yaws: [270, 315], keys: guard([64, 2, 56, 0], [34, -14, 0], 0) }, event: { time: 0.33, at: 'weapon' }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
+  block: { duration: 820, keys: BLOCK, event: { time: 0.4, at: 'shield' }, effects: { hit: { time: 0.4, on: 'shield', size: 0.55, sparks: 16, tilt: 90 } } },
   hurt: { duration: 620, keys: HURT },
   die: { duration: 1700, keys: DIE, rest: { footL: null, footR: null, root: [0, 0, 0], hips: [0, 0, 0], spine: [5, -14, 0], head: [-2, 12, 0] }, effects: { fall: 0.755 } },
 };
@@ -166,7 +179,7 @@ function motion(def, name) {
   const fail = (m) => { throw new Error('Animation ' + name + ': ' + m); };
   if (!def || (typeof def.pose !== 'function' && (!Array.isArray(def.keys) || !def.keys.length))) fail('needs pose: (t) => pose, or keys: [[time, pose], ...]');
   if (!(def.duration > 0)) fail('duration must be a number of milliseconds, more than 0');
-  if (def.event && !(def.event.time >= 0 && def.event.time <= 1 && ['weapon', 'hand.L', 'hand.R'].includes(def.event.at))) fail('event needs time from 0 to 1 and at: weapon, hand.L or hand.R');
+  if (def.event && !(def.event.time >= 0 && def.event.time <= 1 && ['weapon', 'shield', 'hand.L', 'hand.R'].includes(def.event.at))) fail('event needs time from 0 to 1 and at: weapon, shield, hand.L or hand.R');
   const ordered = (keys) => keys.every((k, i) => Array.isArray(k) && k[0] >= 0 && k[0] <= 1 && (!i || k[0] > keys[i - 1][0]));
   if (def.keys && !ordered(def.keys)) fail('the times of the keys must grow from 0 to 1');
   const rest = Object.assign({}, STAND, def.rest), raw = (t, yaw) => (def.pose ? Object.assign({}, rest, def.pose(t, yaw)) : turn.poseAt(def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, t, def.loop, rest));
