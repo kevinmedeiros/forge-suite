@@ -240,7 +240,8 @@ heroi.png: cannot be used
 - **height**: altura do personagem em pixels (24 a 512).
 - **look**: o acabamento. painted (padrão) é a pintura em miniatura, com luz suave. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
 - **outfit**: set veste o conjunto inteiro; head, chest, gloves, legs e boots trocam uma peça (ferro nas botas, couro no peito); "body" é sem a peça.
-- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele).
+- **sway**: quanto o cabelo solto balança: 1 é o padrão, 0 deixa parado, até 3. O rosto nunca se mexe com ele, e um capacete não balança.
+- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, e a magia do cast sai da ponta dela. Para decidir você mesmo, use "staff": true ou false.
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
 - **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem tem escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
@@ -266,6 +267,13 @@ attack, thrust, cast, parry e block têm também **event**: o quadro em que o go
 if (quadro === a.event.frame) soltar('orb', heroi.x + a.event.points.se[0], heroi.y + a.event.points.se[1]);
 ~~~
 
+walk e run têm **move**: quantos pixels por segundo o chão anda em cada direção, [x, y]. Mova o personagem com essa velocidade e **o pé não escorrega**. Para andar mais rápido, acelere a animação na mesma proporção:
+
+~~~js
+const [vx, vy] = json.animations.run.move[direcao];
+heroi.x += vx * segundos; heroi.y += vy * segundos;
+~~~
+
 ### Godot e Phaser
 
 A pasta **engines/** tem um leitor pronto para cada uma. Copie o arquivo para o jogo, com os PNGs e o JSON: ele escolhe a folha, o quadro e a âncora, e avisa quando o golpe acerta. Serve para os personagens (figure), para as camadas (layers.json) e para os efeitos (effect).
@@ -279,6 +287,8 @@ heroi.position = Vector2(200, 300)
 add_child(heroi)
 heroi.hit.connect(func(ponto): soltar_efeito(ponto))
 heroi.play("attack", "se")
+# ao andar ou correr, em _process:
+heroi.position += heroi.ground_speed() * delta
 ~~~
 
 **Phaser 3 e 4** (engines/forge-sprite.phaser.js). Use pixelArt: true na configuração do jogo:
@@ -289,6 +299,7 @@ create() {
   const heroi = new ForgeSprite(this, 200, 300, 'heroi');
   heroi.on('hit', (x, y) => soltarEfeito(x, y));
   heroi.play('attack', 'se');
+  // ao andar ou correr, em update: const v = heroi.groundSpeed(); heroi.x += v.x * delta / 1000; heroi.y += v.y * delta / 1000;
 }
 ~~~
 
@@ -314,14 +325,19 @@ for (const [nome, imagem] of Object.entries(r.files)) ctx.save('herois/' + nome,
 ctx.saveJSON('herois/heroi', r.manifest);
 ~~~
 
-Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop": true, "keys": [[0, {}], [0.5, { "armL": [150, 20, 20, 0] }]] } }. Ângulos em graus; os movimentos prontos estão em src/generators/motions.js.
+Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop": true, "keys": [[0, {}], [0.5, { "armL": [150, 20, 20, 0] }]] } }. Ângulos em graus; os movimentos prontos estão em src/generators/motions.js. O que dá vida a um golpe:
+
+- **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só.
+- **stretch**: o tronco encolhe antes do golpe (0.92), estica nele (1.08) e encolhe de novo quando acerta.
+- **root**, **footL** e **footR**: o quadril vai para trás e depois para a frente, e um pé dá o passo. As medidas são de uma perna normal; em um personagem de perna curta, o forge diminui o passo sozinho.
+- **Tempo**: prepare devagar, segure um instante lá atrás, solte o golpe em um ou dois quadros e segure onde ele acertou.
 
 ### Limites
 
 - Uma folha errada é recusada, mas uma folha aceita ainda precisa do seu olho: o forge confere pose, tamanho e posição, não se o rosto ficou bonito.
 - **Robe e saia longa** se movem como tecido, da cintura até a barra. A barra pode ficar entre o joelho e o tornozelo, e as duas botas têm que aparecer embaixo dela: um robe que arrasta no chão é recusado. O tecido é uma peça fechada, sem fenda. Uma saia acima do joelho fica presa às coxas.
 - O **escudo** fica sempre no braço esquerdo e a arma na mão direita. Nas camadas, ele fica inteiro na frente ou atrás do corpo, conforme a direção.
-- Cabelo que cai sobre os ombros acompanha a cabeça em uma peça só. Para balançar, peça o rabo de cavalo ou a trança como item hair. Cabelo da mesma cor da roupa não dá para separar.
+- O cabelo solto balança um pouco nas pontas. Um rabo de cavalo ou uma trança, que balança muito, peça como item hair. Cabelo da mesma cor da roupa não dá para separar.
 - Sem a folha em diagonal, as direções se, sw, ne e nw usam o rosto do perfil ou da frente, com menos qualidade.
 - As folhas de um personagem têm que ter a mesma pose e o mesmo corpo: por isso os passos 2 a 4 usam a primeira folha como referência.
 

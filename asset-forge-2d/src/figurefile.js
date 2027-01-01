@@ -8,7 +8,7 @@ const { Canvas } = require('./canvas');
 const font = require('./font');
 const figure = require('./generators/figure');
 
-const KEYS = { file: ['height', 'look', 'body', 'sets', 'diagonal', 'items', 'motions', 'views', 'render', 'layers', 'preview'], sheet: ['image', 'diagonal', 'cuts', 'views'] };
+const KEYS = { file: ['height', 'look', 'sway', 'body', 'sets', 'diagonal', 'items', 'motions', 'views', 'render', 'layers', 'preview'], sheet: ['image', 'diagonal', 'cuts', 'views'] };
 
 function known(o, keys, where) {
   const odd = Object.keys(o).filter((k) => !keys.includes(k));
@@ -42,7 +42,7 @@ function load(file) {
   };
   const all = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v, k)])), spec = { body: sheet(data.body, 'body'), sets: all(data.sets, (v, k) => sheet(v, 'sets.' + k)), items: all(data.items, (v, k) => Object.assign({}, v, { image: image(v && v.image, 'items.' + k) })) };
   if (data.diagonal) spec.diagonal = image(data.diagonal, 'diagonal');
-  for (const k of ['height', 'look', 'motions', 'views']) if (data[k] !== undefined) spec[k] = data[k];
+  for (const k of ['height', 'look', 'sway', 'motions', 'views']) if (data[k] !== undefined) spec[k] = data[k];
   const render = data.render === undefined ? (data.layers ? [] : [{}]) : [].concat(data.render), names = render.map((r) => r.name || 'figure'), twice = names.find((n, i) => names.indexOf(n) !== i);
   if (twice) throw new Error(path.basename(file) + ': two entries of render have the name "' + twice + '"');
   return { spec, render, layers: data.layers === true ? {} : data.layers || null, preview: data.preview !== false };

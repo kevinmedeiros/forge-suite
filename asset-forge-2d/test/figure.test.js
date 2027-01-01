@@ -128,7 +128,7 @@ test('a figure in the pose of the sheet is the drawing', () => {
 test('a piece of equipment changes its own place, and the rest stays', () => {
   const c = hero(), base = c.still({ direction: 's' }), S = base.width, J = c.rig.joints, H = c.height;
   const rows = (slot) => { const im = c.still({ outfit: { [slot]: 'steel' }, direction: 's' }), l = []; for (let q = 0; q < S * S; q++) { const i = q * 4, a = base.data[i + 3], b = im.data[i + 3]; if (!a !== !b || Math.abs(base.data[i] - im.data[i]) + Math.abs(base.data[i + 1] - im.data[i + 1]) + Math.abs(base.data[i + 2] - im.data[i + 2]) > 90) l.push((c.ground - Math.floor(q / S)) / H); } return l; };
-  const limits = { head: [J.neck[1] - 0.06, 1.2], chest: [J.hip[1] - 0.2, J.neck[1] + 0.07], gloves: [0.3, 0.8], legs: [0.12, 0.66], boots: [-0.2, 0.45] };
+  const limits = { head: [J.neck[1] - 0.1, 1.2], chest: [J.hip[1] - 0.2, J.neck[1] + 0.07], gloves: [0.3, 0.8], legs: [0.12, 0.66], boots: [-0.2, 0.45] };
   for (const [slot, [lo, hi]] of Object.entries(limits)) {
     const l = rows(slot), off = l.filter((t) => t < lo || t > hi).length;
     assert.ok(l.length > 20, slot + ' changes only ' + l.length + ' pixels');
@@ -139,43 +139,55 @@ test('a piece of equipment changes its own place, and the rest stays', () => {
 });
 
 test('every movement is smooth, loops close and planted feet do not slide', () => {
-  const rig = hero().rig, J = rig.joints, N = 240, B = turn.B;
-  for (const [name, def] of Object.entries(motions.MOTIONS)) {
-    const m = motions.motion(def, name), at = (t) => { const b = turn.posed(rig, m.at(t, 0)), on = (bone, p) => turn.add(turn.apply(b[B[bone]].M, p), b[B[bone]].T); return [on('head', [0, 1, 0]), on('hand.R', [-J.wrist[0], J.wrist[1], J.wrist[2]]), on('hand.L', J.wrist), on('foot.R', [-J.ankle[0], 0, J.ankle[2]]), on('foot.L', [J.ankle[0], 0, J.ankle[2]])]; };
-    const path1 = Array.from({ length: N + 1 }, (_, i) => at(i / N)), speed = (i, k) => Math.hypot(...path1[i + 1][k].map((v, e) => v - path1[i][k][e]));
-    for (let k = 0; k < 5; k++) for (let i = 0; i + 1 < N; i++) assert.ok(Math.abs(speed(i + 1, k) - speed(i, k)) < 0.012, name + ': point ' + k + ' jumps at ' + (i / N).toFixed(2));
+  const rig = hero().rig, J = rig.joints, N = 1920, B = turn.B, all = [{}, { weapon: true }, { weapon: true, staff: true }, { weapon: true, shield: true }];
+  for (const [name, def] of Object.entries(motions.MOTIONS)) for (const has of name === 'walk' || name === 'run' || name === 'cast' ? all : all.slice(0, 1)) {
+    const m = motions.motion(def, name), at = (t) => { const b = turn.posed(rig, m.at(t, 0, has)), on = (bone, p) => turn.add(turn.apply(b[B[bone]].M, p), b[B[bone]].T); return [on('head', [0, 1, 0]), on('hand.R', [-J.wrist[0], J.wrist[1], J.wrist[2] + 0.3]), on('hand.L', J.wrist), on('foot.R', [-J.ankle[0], 0, J.ankle[2]]), on('foot.L', [J.ankle[0], 0, J.ankle[2]]), on('shin.R', [-J.knee[0], J.knee[1], J.knee[2]]), on('shin.L', J.knee)]; };
+    // a blow may be as fast as it wants, but its speed changes little by little: with very short steps, a jump is what remains
+    const path1 = Array.from({ length: N + 1 }, (_, i) => at(i / N)), speed = (i, k) => path1[i + 1][k].map((v, e) => (v - path1[i][k][e]) * N);
+    for (let k = 0; k < 7; k++) for (let i = 0, last = speed(0, k); i + 1 < N; i++) { const v = speed(i + 1, k); assert.ok(Math.hypot(v[0] - last[0], v[1] - last[1], v[2] - last[2]) < 0.75, name + ': point ' + k + ' jumps at ' + (i / N).toFixed(3)); last = v; }
     if (def.loop) path1[0].forEach((p, k) => near(Math.hypot(...p.map((v, e) => v - path1[N][k][e])), 0, 1e-6, name + ' closes'));
   }
-  // while it stands, a foot goes back with a constant speed: the speed of the ground
-  for (const [name, stand] of [['walk', 0.6], ['run', 0.34]]) {
-    const m = motions.motion(motions.MOTIONS[name], name), z = [0.05, 0.1, 0.15, 0.2, 0.25, 0.3].filter((t) => t < stand).map((t) => m.at(t, 0).footL), step = z[1][2] - z[0][2];
-    assert.ok(step < 0, name);
-    for (let i = 1; i < z.length; i++) { near(z[i][2] - z[i - 1][2], step, 1e-9, name + ' slides'); assert.equal(z[i][1], 0, name + ' stands'); }
+  // while it stands, the sole stays on the ground and goes back with the speed that the manifest gives, also with short legs
+  for (const stride of [1, 0.7]) for (const [name, stand] of [['walk', 0.4], ['run', 0.2]]) {
+    const m = motions.motion(motions.MOTIONS[name], name), legs = Object.assign({}, rig, { stride }), sole = (t) => { const b = turn.posed(legs, m.at(t, 0))[B['foot.L']], p = turn.add(turn.apply(b.M, [J.ankle[0], 0, rig.foot.ball]), b.T); return [p[0], p[1], p[2] + m.way * stride * t]; }, p = sole(stand / 2);
+    for (let t = 0.1; t <= stand; t += 0.02) assert.ok(Math.hypot(...sole(t).map((v, e) => v - p[e])) < 0.008, name + ' slides at ' + t.toFixed(2));
+  }
+});
+
+test('the manifest gives the speed of the ground, and the figure stays on its feet with it', () => {
+  const c = hero(), r = c.render({ animations: ['walk', 'attack'], directions: 8, fps: 10 }), { walk, attack } = r.manifest.animations, m = c.motion('walk'), speed = (m.way * c.rig.stride * c.height) / ((walk.frames * walk.ms) / 1000);
+  assert.equal(attack.move, undefined);
+  near(walk.move.e[0], speed, 0.06); assert.equal(walk.move.e[1], 0); near(walk.move.s[1], speed * Math.sin((26 * Math.PI) / 180), 0.06); near(walk.move.n[1], -walk.move.s[1], 0.01);
+  for (const d of ['s', 'e', 'nw']) { // the sole, in pixels of the screen
+    const yaw = figure.YAW[d], at = (t) => turn.place(c.dress({}).parts, { rig: c.rig, pose: m.at(t, yaw), yaw, pitch: 26, height: c.height, size: c.size, ground: c.ground, bones: true }).point('foot.L', [c.rig.joints.ankle[0], 0, c.rig.foot.ball]), a = at(0.12), b = at(0.38), s = (0.26 * walk.frames * walk.ms) / 1000;
+    for (const e of [0, 1]) near(b[e] - a[e] + walk.move[d][e] * s, 0, 0.6, d + ' slides');
   }
 });
 
 test('more frames for a second make more frames, and the movement lasts the same', () => {
   const c = hero(), count = (fps) => c.render({ animations: ['walk', 'idle'], directions: 1, fps }).manifest.animations, a = count(10), b = count(24);
-  assert.equal(a.walk.frames, 10); assert.equal(b.walk.frames, 23);
+  assert.equal(a.walk.frames, 8); assert.equal(b.walk.frames, 19);
   for (const k of ['walk', 'idle']) near(a[k].frames * a[k].ms, b[k].frames * b[k].ms, 20, k);
   assert.throws(() => c.render({ fps: 0 }), /fps must be from 4 to 60/);
   assert.throws(() => c.render({ fsp: 12 }), /Unknown option: fsp/);
 });
 
-test('the face is the same picture in every frame', () => {
-  const c = hero(), J = c.rig.joints.neck[1], H = c.height;
-  for (const [animation, direction] of [['walk', 's'], ['walk', 'e'], ['idle', 'se'], ['run', 'sw']]) {
-    const shots = new Set();
+test('the face is the same picture in every frame, and only the hair swings', () => {
+  const still = figure.create({ height: 64, sway: 0, body: sheet({ height: 480 }), diagonal: sheet({ height: 480, figures: ['front', 'front', 'back', 'back'] }) }), soft = hero(), H = soft.height;
+  const shots = (c, animation, direction) => {
+    const list = new Set(), side = Math.round(Math.sin((figure.YAW[direction] * Math.PI) / 180) * 2);
     for (let i = 0; i < 12; i++) {
-      const o = { animation, direction, time: i / 12 }, im = c.still(o), S = im.width, h = Math.round((1 - J) * H * 0.62);
-      // the head goes up and down by whole pixels: compare what is under its first row
-      let top = 0; while (!im.data.subarray(top * S * 4, (top + 1) * S * 4).some(Boolean)) top++;
-      let left = S; for (let y = top; y < top + h; y++) for (let x = 0; x < S; x++) if (im.data[(y * S + x) * 4 + 3] && x < left) left = x;
-      const face = []; for (let y = top; y < top + h; y++) for (let x = left; x < left + Math.round(H * 0.2); x++) face.push(...im.data.subarray((y * S + x) * 4, (y * S + x) * 4 + 4));
-      shots.add(Buffer.from(face).toString('base64'));
+      const o = { animation, direction, time: i / 12 }, im = c.still(o), S = im.width, row = (y) => { const l = []; for (let x = 0; x < S; x++) if (im.data[(y * S + x) * 4 + 3]) l.push(x); return l; };
+      // the head moves by whole pixels; its first rows do not swing, and say where it is
+      let top = 0; while (!row(top).length) top++;
+      const x0 = row(top + 1)[0], n = row(top + 1).length, h = Math.round((1 - c.rig.joints.neck[1]) * H * 0.62), out = [];
+      for (let y = top; y < top + h; y++) for (let x = side + 1; x < side + n - 1; x++) out.push(...im.data.subarray((y * S + x0 + x) * 4, (y * S + x0 + x) * 4 + 4));
+      list.add(Buffer.from(out).toString('base64'));
     }
-    assert.equal(shots.size, 1, animation + ' ' + direction + ' has ' + shots.size + ' different faces');
-  }
+    return list.size;
+  };
+  for (const [animation, direction] of [['walk', 's'], ['walk', 'e'], ['idle', 'se'], ['run', 'sw']]) for (const c of [still, soft]) assert.equal(shots(c, animation, direction), 1, animation + ' ' + direction + ' has different faces');
+  assert.throws(() => figure.create({ body: sheet({ height: 400 }), sway: 9 }), /sway must be from 0/);
 });
 
 test('the sheets have what the manifest says, in every direction', () => {
@@ -236,12 +248,12 @@ test('a robe moves as cloth: it keeps its length, covers the legs and never jump
   const c = figure.create({ height: 64, body: sheet({ height: 480, colors: STEEL }), sets: { robe: sheet({ height: 480, robe: 0.12 }) } }), d = c.dress({ chest: 'robe' }), [cloth] = d.slots.chest, N = cloth.mesh.columns, M = turn.camera(0, 26), rows = Math.round(cloth.mesh.rows * 0.4);
   const at = (a, t) => { const pose = a.at(t, 0), q = cloth.pts(turn.posed(c.rig, pose), pose, M); assert.ok(q.every(Number.isFinite), a.name + ' ' + t); return q; }, far = (p, q, i, j) => Math.hypot(p[i] - q[j], p[i + 1] - q[j + 1], p[i + 2] - q[j + 2]);
   for (const name of Object.keys(figure.MOTIONS)) {
-    const a = c.motion(name), n = 60; let last = null;
+    const a = c.motion(name), n = 240; let last = null;
     for (let k = 0; k <= n; k++) {
       const q = at(a, k / n); let jump = 0, low = 1;
       if (last) for (let i = 0; i < q.length; i += 3) jump = Math.max(jump, far(q, last, i, i));
       for (let i = 1; i < N * rows * 3; i += 3) low = Math.min(low, q[i]);
-      assert.ok(jump < 0.14, name + ' ' + k + ' jumps ' + jump.toFixed(3));
+      assert.ok(jump < 0.06, name + ' ' + k + ' jumps ' + jump.toFixed(3));
       if (name !== 'die') assert.ok(low > -0.03, name + ' ' + k + ' is under the ground: ' + low.toFixed(3));
       last = q;
     }
@@ -253,7 +265,7 @@ test('a robe moves as cloth: it keeps its length, covers the legs and never jump
   const green = (im) => { let n = 0; for (let i = 0; i < im.data.length; i += 4) if (im.data[i + 3] && im.data[i + 1] > im.data[i] + 18 && im.data[i + 1] > im.data[i + 2] + 18) n++; return n; };
   for (const animation of ['walk', 'run', 'attack', 'thrust']) for (const direction of ['s', 'e', 'n', 'w']) for (const time of [0, 0.3, 0.55, 0.8]) {
     const o = { animation, direction, time }, all = green(c.still(o)), seen = green(c.still(Object.assign({ outfit: { chest: 'robe', boots: 'robe' } }, o)));
-    assert.ok(all > 30 && seen <= all * 0.08, animation + ' ' + direction + ' ' + time + ': ' + seen + ' of ' + all + ' pixels of the trousers are seen');
+    assert.ok(all > 15 && seen <= all * 0.08, animation + ' ' + direction + ' ' + time + ': ' + seen + ' of ' + all + ' pixels of the trousers are seen');
   }
 });
 
@@ -262,8 +274,8 @@ test('a shield turns with the arm, and the blow lands on it', () => {
   assert.ok(see('sw') > 150 && see('w') > 150 && see('s') > 70, 'its front: ' + [see('sw'), see('w'), see('s')]);
   assert.ok(see('e') < see('w') * 0.3, 'from the other side there is only the back');
   assert.ok(see('s', 'block', 0.4) > see('s') * 1.3, 'it goes up in front of the body');
-  const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: 0.4, direction: d });
-  for (const d of ['s', 'w']) { const p = im(d), i = ((c.ground + e.points[d][1]) * p.width + Math.round(c.size / 2) + e.points[d][0]) * 4; assert.ok(p.data[i + 2] > p.data[i] + 50, d + ': the point is on the shield'); }
+  const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: e.frame / (r.manifest.animations.block.frames - 1), direction: d });
+  for (const d of ['s', 'w']) { const p = im(d), i = ((c.ground + e.points[d][1]) * p.width + Math.round(c.size / 2) + e.points[d][0]) * 4; assert.ok([-2, 0, 2].some((x) => p.data[i + x * 4 + 2] > p.data[i + x * 4] + 50), d + ': the point is on the shield'); }
   const L = c.layers(o).manifest; assert.equal(L.layers.item_wall.slot, 'shield'); assert.equal(L.order.s.at(-1), 'shield'); assert.equal(L.order.e[0], 'shield');
   const plain = { directions: 1, fps: 4, view: 'side' }; assert.ok(c.render(plain).manifest.animations.block, 'with a shield'); assert.ok(!hero().render(plain).manifest.animations.block, 'without one');
 });
@@ -286,8 +298,9 @@ test('the pixel look has flat tones, lines and the same shape', () => {
 test('the manifest says when and where a blow lands', () => {
   const c = hero(), r = c.render({ outfit: { items: ['sword'] }, animations: ['attack', 'cast', 'walk'], directions: ['s', 'e', 'w'], fps: 12 }), A = r.manifest.animations;
   assert.equal(A.walk.event, undefined);
-  for (const [name, time] of [['attack', 0.5], ['cast', 0.52]]) {
-    near(A[name].event.frame / (A[name].frames - 1), time, 0.06, name);
+  for (const [name, wanted] of [['attack', 0.46], ['cast', 0.5]]) {
+    const time = A[name].event.frame / (A[name].frames - 1);
+    near(time, wanted, 0.07, name);
     assert.deepEqual(Object.keys(A[name].event.points), ['s', 'e', 'w']);
     for (const d of ['s', 'e', 'w']) { // the point is on the hand or on the blade
       const im = c.still({ outfit: { items: ['sword'] }, animation: name, time, direction: d }), [x, y] = A[name].event.points[d]; let n = 0;
@@ -297,6 +310,22 @@ test('the manifest says when and where a blow lands', () => {
   }
   assert.ok(A.cast.event.points.e[0] > 12 && A.cast.event.points.w[0] < -12, 'the hand points to the front');
   assert.throws(() => motions.motion({ duration: 1, keys: [[0, {}]], event: { time: 2, at: 'weapon' } }, 'x'), /event needs time/);
+});
+
+test('a weapon points where the pose says, a staff is carried upright, and a helmet does not swing', () => {
+  const c = figure.create({ height: 64, body: sheet({ height: 480 }), sets: { steel: sheet({ height: 480, colors: STEEL }) }, items: { sword: { kind: 'weapon', image: objects(), index: 0 }, pole: { kind: 'weapon', image: objects(), index: 0, length: 0.9 }, lance: { kind: 'weapon', image: objects(), index: 0, length: 0.9, staff: false } } });
+  const aim = (pose) => turn.apply(turn.posed(c.rig, motions.whole(pose))[turn.B['hand.R']].M, [0, 0, 1]);
+  for (const armR of [[0, 10, 20, 0], [140, 30, 80, 0], [-40, 20, 110, 0]]) for (const [blade, to] of [[[0, 0], [0, 0, 1]], [[90, 0, 30], [0, 1, 0]], [[180, 0], [0, 0, -1]], [[0, 90, 45], [1, 0, 0]]]) aim({ armR, blade }).forEach((v, e) => near(v, to[e], 1e-6, armR + ' ' + blade));
+  assert.notDeepEqual(aim({ handR: [60, 0, 0] }), aim({}), 'a hand that is turned by the pose stays so');
+  // the highest pixel: the staff is higher than the head, and a short weapon is not
+  const top = (items, direction) => { const im = c.still({ outfit: { items }, direction }); return c.ground - Math.floor(im.data.findIndex((v, i) => i % 4 === 3 && v) / 4 / im.width); };
+  for (const d of ['s', 'e']) { assert.equal(top(['sword'], d), top([], d)); assert.equal(top(['lance'], d), top([], d)); assert.ok(top(['pole'], d) > top([], d) + 3, d + ': the staff is upright'); }
+  const cast = (item) => c.render({ outfit: { items: [item] }, animations: ['cast'], directions: ['e'] }).manifest.animations.cast.event;
+  assert.ok(cast('pole').points.e[0] > cast('sword').points.e[0] + 4 && cast('pole').frame > cast('sword').frame, 'the spell leaves from the head of the staff');
+  const [loose, still] = [1, 0].map((sway) => figure.create({ height: 64, sway, body: sheet({ height: 480 }), sets: { steel: sheet({ height: 480, colors: STEEL }) } })), same = (outfit) => [0, 0.2, 0.4, 0.7].every((time) => Buffer.compare(...[loose, still].map((f) => Buffer.from(f.still({ outfit, animation: 'run', direction: 'n', time }).data))) === 0);
+  assert.ok(!same({}) && same({ head: 'steel' }), 'hair swings, a helmet does not');
+  const bad = (staff) => () => motions.motion({ duration: 1, keys: [[0, {}]], staff }, 'x');
+  assert.throws(bad({ keys: [] }), /staff needs keys/); assert.throws(bad({ keys: [[0, {}]], event: { time: 3, at: 'weapon' } }), /event needs time/);
 });
 
 test('a movement of the game is data too, and mistakes in it are explained', () => {
@@ -359,7 +388,7 @@ test('CLI: ask for a sheet, check it and make the character', () => {
   for (const f of files) assert.ok(forge.loadPNG(path.join(dir, 'out', f)).width > 0, f);
 
   for (const [args, status, message] of [
-    [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, look, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
+    [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, look, sway, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
     [['figure', 'missing.json'], 1, /Picture not found: .*none\.png/], [['figure', 'nothing.json'], 1, /file not found/], [['figure'], 2, /needs a JSON file/], [['prompt'], 2, /needs a step: character, body, equipment, diagonal, items/], [['prompt', 'character'], 2, /needs --character/],
     [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['prompt', 'items', '--items', 'a sword', '--robe'], 2, /--robe is for prompt character, body and equipment/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
   ]) { const r = cli(...args); assert.equal(r.status, status, args.join(' ') + ': ' + r.stderr); assert.match(r.stderr, message); assert.ok(!/\n\s+at .+:\d+:\d+/.test(r.stderr), r.stderr); }

@@ -3,6 +3,7 @@
 //   preload() { ForgeSprite.load(this, 'hero', 'assets/hero.json'); }
 //   create()  { const hero = new ForgeSprite(this, 200, 300, 'hero'); hero.play('attack', 'se'); hero.on('hit', (x, y) => ...); }
 //
+// In update, hero.x += hero.groundSpeed().x * delta / 1000 (and y): with this speed the feet do not slide.
 // The position is the ground between the feet. Events: hit (the frame where a blow lands or a spell leaves), finished.
 // For layers.json, choose one layer for each slot: hero.layers = ['head_body', 'chest_iron', 'item_sword'].
 /* global Phaser */
@@ -47,6 +48,12 @@ class ForgeSprite extends Phaser.GameObjects.Container {
     this.direction = direction;
     if (animation !== this.animation || !this.sheet.animations[animation].loop) { this.animation = animation; this.frame = 0; this.time = 0; }
     return this.show();
+  }
+
+  /** Pixels that the ground goes in a second in this movement and direction; zero when the figure stays in its place. */
+  groundSpeed() {
+    const { move } = this.sheet.animations[this.animation], [x, y] = (move && move[this.direction]) || [0, 0];
+    return { x: x * this.scaleX, y: y * this.scaleY };
   }
 
   advance(delta) {

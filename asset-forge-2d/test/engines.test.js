@@ -27,7 +27,7 @@ const scene = (json) => ({ cache: { json: { get: (key) => json[key] } }, add: { 
 const hero = figure.create({ height: 40, body: sheet({ height: 400 }), items: { wall: { kind: 'shield', image: shield() } } });
 
 test('the Phaser reader shows the right frame and says when the blow lands', () => {
-  const o = { name: 'hero', outfit: { items: ['wall'] }, animations: ['walk', 'block'], directions: ['s', 'e'], fps: 8, maxSize: 200 }, { manifest } = hero.render(o), a = manifest.animations.block;
+  const o = { name: 'hero', outfit: { items: ['wall'] }, animations: ['walk', 'block'], directions: ['s', 'e'], fps: 10, maxSize: 200 }, { manifest } = hero.render(o), a = manifest.animations.block;
   assert.ok(a.lines > 1, 'the sheet goes on in the next row');
   const s = new ForgeSprite(scene({ hero: manifest }), 100, 200, 'hero'), log = [];
   s.on('hit', (x, y) => log.push(['hit', s.frame, x, y])); s.on('finished', (name) => log.push(['finished', name, s.frame]));
@@ -36,6 +36,7 @@ test('the Phaser reader shows the right frame and says when the blow lands', () 
   const p = a.event.points.e;
   assert.deepEqual(log, [['hit', a.event.frame, 100 + p[0], 200 + p[1]], ['finished', 'block', a.frames - 1]]);
   s.play('walk', 's'); s.advance(a.ms * 2.5); const f = s.frame; assert.ok(f > 0); assert.equal(s.play('walk', 'e').frame, f, 'the same loop goes on'); assert.equal(s.play('block').frame, 0);
+  assert.deepEqual(s.groundSpeed(), { x: 0, y: 0 }, 'a block stays in its place'); s.scaleX = 2; s.play('walk', 'e'); assert.deepEqual(s.groundSpeed(), { x: manifest.animations.walk.move.e[0] * 2, y: 0 }); s.play('walk', 's'); assert.ok(s.groundSpeed().y > 5 && s.groundSpeed().x === 0);
 });
 
 test('the Phaser reader draws the layers in the order of the direction, and effects', () => {

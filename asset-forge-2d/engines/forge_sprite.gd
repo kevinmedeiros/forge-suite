@@ -3,6 +3,7 @@
 ## Put the PNGs and the JSON in the project, add a node with this script and choose the JSON in "file".
 ## The position of the node is the ground between the feet.
 ##   hero.play("attack", "se")
+##   hero.position += hero.ground_speed() * delta   # with this speed the feet do not slide
 ##   hero.hit.connect(func(point): ...)   # the frame where a blow lands or a spell leaves
 class_name ForgeSprite
 extends Node2D
@@ -45,6 +46,12 @@ func play(what: String, to := direction) -> void:
 		frame = 0
 		_time = 0.0
 	queue_redraw()
+
+
+## Pixels that the ground goes in a second in this movement and direction; zero when the figure stays in its place.
+func ground_speed() -> Vector2:
+	var move: Dictionary = sheet.get("animations", {}).get(animation, {}).get("move", {})
+	return Vector2(move[direction][0], move[direction][1]) * scale if move.has(direction) else Vector2.ZERO
 
 
 func _process(delta: float) -> void:

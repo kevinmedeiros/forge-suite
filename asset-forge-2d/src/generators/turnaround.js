@@ -163,18 +163,21 @@ function posterize(img, scale, T) {
 
 /**
  * Small picture of a part of a drawing, for the places where every pixel counts (a face). box: [x0, y0, x1, y1] of the drawing that is kept;
- * inside(x, y) leaves out what is not wanted. o: { scale, angle, pivot: [x, y] } - angle turns the drawing around the pivot, which falls in the middle
+ * inside(x, y) leaves out what is not wanted. o: { scale, angle, pivot: [x, y], sway: { x, y, of(x, y) } } - sway moves what hangs (hair) by x and y pixels,
+ * times of() from 0 to 1 at each place of the drawing. angle turns the drawing around the pivot, which falls in the middle
  * of a pixel. Each pixel takes more of what is special in its area (an eye, the line of the mouth) than of the plain skin around it.
  * Returns { width, height, data, pivot }.
  */
 function miniature(img, box, o) {
   const k = o.scale, a = ((o.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), [px, py] = o.pivot, corners = [[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]].map(([x, y]) => [((x - px) * c - (y - py) * s) * k, ((x - px) * s + (y - py) * c) * k]);
-  const x0 = Math.floor(Math.min(...corners.map((p) => p[0]))) - 1, y0 = Math.floor(Math.min(...corners.map((p) => p[1]))) - 1, W = Math.ceil(Math.max(...corners.map((p) => p[0]))) + 2 - x0, H = Math.ceil(Math.max(...corners.map((p) => p[1]))) + 2 - y0;
+  const W1 = o.sway && (o.sway.x || o.sway.y) ? o.sway : null, more = W1 ? Math.ceil(Math.max(Math.abs(W1.x), Math.abs(W1.y))) : 0;
+  const x0 = Math.floor(Math.min(...corners.map((p) => p[0]))) - 1 - more, y0 = Math.floor(Math.min(...corners.map((p) => p[1]))) - 1 - more, W = Math.ceil(Math.max(...corners.map((p) => p[0]))) + 2 + more - x0, H = Math.ceil(Math.max(...corners.map((p) => p[1]))) + 2 + more - y0;
   const n = Math.max(3, Math.ceil(1.25 / k)), P = o.tones, votes = [], special = [], d = img.data, mean = new Float32Array(W * H * 4), out = new Uint8ClampedArray(W * H * 4), cells = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const list = [], q = y * W + x; let R = 0, G = 0, B = 0, A = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
-      const u = (x + x0 + (i + 0.5) / n - 0.5) / k, v = (y + y0 + (j + 0.5) / n - 0.5) / k, X = Math.round(px + u * c + v * s), Y = Math.round(py - u * s + v * c);
+      let u = (x + x0 + (i + 0.5) / n - 0.5) / k, v = (y + y0 + (j + 0.5) / n - 0.5) / k, X = Math.round(px + u * c + v * s), Y = Math.round(py - u * s + v * c);
+      if (W1) { const w = W1.of(X, Y) / k; if (w) { u -= W1.x * w; v -= W1.y * w; X = Math.round(px + u * c + v * s); Y = Math.round(py - u * s + v * c); } }
       if (X < box[0] || Y < box[1] || X > box[2] || Y > box[3] || (o.inside && !o.inside(X, Y))) continue;
       const e = (Y * img.width + X) * 4, w = d[e + 3];
       if (w < 128) continue;
@@ -327,7 +330,7 @@ function plate(s) {
 
 const BONES = ['hips', 'chest', 'head', 'upper.L', 'upper.R', 'fore.L', 'fore.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R'];
 const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
-const REST = { y: 0, pitch: 0, turn: 0, root: [0, 0, 0], hips: [0, 0, 0], footL: null, footR: null, spine: [0, 0, 0], head: [0, 0, 0], armR: [0, 12, 0, 0], armL: [0, 12, 0, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], handR: [0, 0, 0], handL: [0, 0, 0] };
+const REST = { y: 0, pitch: 0, turn: 0, root: [0, 0, 0], hips: [0, 0, 0], footL: null, footR: null, spine: [0, 0, 0], head: [0, 0, 0], armR: [0, 12, 0, 0], armL: [0, 12, 0, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], handR: [0, 0, 0], handL: [0, 0, 0], blade: null, stretch: 1, track: 1 };
 
 /** Shortest turn that takes "down" to the direction d. */
 function toward(d) {
@@ -346,14 +349,16 @@ function facing(d, x) {
  * Turn and displacement of every bone in a pose: point of the sheet -> point of the pose.
  * A pose gives the angles of a leg, or the place of its foot: footL: [sideways, height, forward, toes up, toes out]. With a place the
  * knee follows, so the foot stays still on the ground while the body moves. root moves the hips, hips turns them: [forward, twist, lean].
+ * These lengths are for a leg of a normal figure: rig.stride makes them smaller for short legs, so that a small body does not kneel to take a step.
+ * track: how far from the middle the feet stand, as a part of the place in the sheet. stretch: height of the trunk, 1 = as drawn; it gets thinner when it gets longer.
  */
 function posed(rig, pose) {
-  const p = Object.assign({}, REST, pose), J = rig.joints, out = new Array(BONES.length);
+  const p = Object.assign({}, REST, pose), J = rig.joints, out = new Array(BONES.length), K = rig.stride || 1, track = p.track, thin = 1 / Math.sqrt(p.stretch);
   const put = (name, R, rest, at, restR) => { const M = restR ? mul(R, transpose(restR)) : R; out[B[name]] = { M, T: sub(at, apply(M, rest)), R, at }; return out[B[name]]; };
   const move = (b, q) => add(apply(b.M, q), b.T);
-  const root = rotX(p.pitch), pelvis = mul(root, mul(rotY(p.hips[1]), mul(rotX(p.hips[0]), rotZ(p.hips[2])))), hips = put('hips', pelvis, J.hips, add(J.hips, p.root));
+  const root = rotX(p.pitch), pelvis = mul(root, mul(rotY(p.hips[1]), mul(rotX(p.hips[0]), rotZ(p.hips[2])))), hips = put('hips', pelvis, J.hips, add(J.hips, p.root.map((v) => v * K)));
   const spine = mul(root, mul(rotY(p.spine[1]), mul(rotX(p.spine[0]), rotZ(p.spine[2]))));
-  const chest = put('chest', spine, J.hips, hips.at);
+  const chest = put('chest', p.stretch === 1 ? spine : mul(spine, [thin, 0, 0, 0, p.stretch, 0, 0, 0, thin]), J.hips, hips.at);
   put('head', mul(root, mul(rotY(p.spine[1] + p.head[1]), mul(rotX(p.spine[0] * 0.4 + p.head[0]), rotZ(p.spine[2] + p.head[2])))), J.neck, move(chest, J.neck));
   for (const S of ['L', 'R']) {
     const side = S === 'L' ? 1 : -1, arm = p['arm' + S], leg = p['leg' + S], h = p['hand' + S];
@@ -364,14 +369,18 @@ function posed(rig, pose) {
     const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el));
     const upper = put('upper.' + S, R1, sh, move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), rest1);
     const R2 = mul(R1, rotX(-arm[2])), fore = put('fore.' + S, R2, el, move(upper, el), rest2);
-    put('hand.' + S, mul(R2, euler([h[0], side * h[1], side * h[2]])), wr, move(fore, wr), rest2);
+    if (S === 'R' && p.blade) {
+      // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back. The hand turns on the hinge of the elbow.
+      const d = apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]), a = apply(R2, [1, 0, 0]), k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], f = sub(a, d.map((v) => v * k)), l = Math.hypot(...f) || 1, X = f.map((v) => v / l);
+      put('hand.' + S, mul(mul([X[0], d[1] * X[2] - d[2] * X[1], d[0], X[1], d[2] * X[0] - d[0] * X[2], d[1], X[2], d[0] * X[1] - d[1] * X[0], d[2]], rotZ(p.blade[2] || 0)), rest2), wr, move(fore, wr), rest2);
+    } else put('hand.' + S, mul(R2, euler([h[0], side * h[1], side * h[2]])), wr, move(fore, wr), rest2);
     const foot = p['foot' + S], rest3 = toward(sub(kn, hp)), rest4 = toward(sub(an, kn));
     if (foot) {
-      const turned = mul(rotY(side * (foot[4] || 0)), rotX(-foot[3])), heel = rig.foot || { heel: -0.035, ball: 0.06 }, pivot = [an[0], 0, foot[3] > 0 ? heel.heel : heel.ball];
-      const to = add(add(pivot, [side * foot[0], foot[1], foot[2]]), apply(turned, sub(an, pivot))), from = move(hips, hp), l1 = Math.hypot(...sub(kn, hp)), l2 = Math.hypot(...sub(an, kn));
+      const out1 = rotY(side * (foot[4] || 0)), tilt = rotX(-foot[3]), turned = mul(out1, tilt), heel = rig.foot || { heel: -0.035, ball: 0.06 }, pivot = [an[0] * track, 0, foot[3] > 0 ? heel.heel : heel.ball], base = [an[0] * track, an[1], an[2]], ball = [an[0] * track, 0, heel.ball]; // it rolls on the heel or on the ball, and always turns out on the ball: no jump between the two
+      const to = add(add(ball, [side * foot[0] * K, foot[1] * K, foot[2] * K]), apply(out1, sub(add(pivot, apply(tilt, sub(base, pivot))), ball))), from = move(hips, hp), l1 = Math.hypot(...sub(kn, hp)), l2 = Math.hypot(...sub(an, kn));
       let d = sub(to, from), l = Math.hypot(...d);
-      const far = (l1 + l2) * 0.998; // the leg never gets longer: the heel goes up instead
-      if (l > far) { d = d.map((v) => (v * far) / l); l = far; }
+      const far = (l1 + l2) * 0.998, near = (l1 + l2) * 0.972; // the leg never gets longer: the heel goes up instead. It gets straight softly, or the knee would snap
+      if (l > near) { const to1 = near + (far - near) * (1 - Math.exp((near - l) / (far - near))); d = d.map((v) => (v * to1) / l); l = to1; }
       const pole = apply(rotY(side * ((foot[4] || 0) * 0.6 + 4) + p.hips[1] * 0.4), [0, 0, 1]), up = d.map((v) => -v / l), X0 = [up[1] * pole[2] - up[2] * pole[1], up[2] * pole[0] - up[0] * pole[2], up[0] * pole[1] - up[1] * pole[0]], m = Math.hypot(...X0) || 1, X = X0.map((v) => v / m);
       const ahead = [X[1] * up[2] - X[2] * up[1], X[2] * up[0] - X[0] * up[2], X[0] * up[1] - X[1] * up[0]], c1 = clamp((l1 * l1 + l * l - l2 * l2) / (2 * l1 * l), -1, 1), s1 = Math.sqrt(1 - c1 * c1);
       const bone1 = d.map((v, i) => (v / l) * l1 * c1 + ahead[i] * l1 * s1), bone2 = sub(d, bone1);
@@ -565,7 +574,7 @@ function frame(parts, o) {
   const { rig, size, tones: P } = o, ss = o.ss || 3, list = [], pose = o.pose, placed = place(parts, o), { bones, pts, yaw, view, point } = placed, buf = frame.buf && frame.buf.W === size * ss && frame.buf.ss === ss ? frame.buf : (frame.buf = buffer(size, ss)), U = o.under, first = U ? U.parts : 0, all = boxOf(placed, size), box = U ? boxOf({ pts: pts.slice(first), view }, size) : all;
   if (buf.used) wipeBox(buf, buf.used);
   buf.used = all;
-  const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, view, yaw) : null)), draw = (p, i) => {
+  const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, view, yaw, pose) : null)), draw = (p, i) => {
     if (stamps[i]) return;
     // the part may be turned from the rest of the figure: the paint follows what the camera sees of it
     const R = bones[B[p.bone || 'hips']].M, own = (Math.atan2(R[2], R[8]) * 180) / Math.PI;
