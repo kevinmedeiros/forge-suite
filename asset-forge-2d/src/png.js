@@ -30,24 +30,64 @@ function chunk(type, data) {
   return Buffer.concat([len, td, crc]);
 }
 
-/** Encode RGBA pixels (Uint8Array/Uint8ClampedArray length w*h*4) to a PNG Buffer. Deterministic. */
-function encodePNG(width, height, rgba) {
-  if (rgba.length !== width * height * 4) throw new Error('encodePNG: pixel buffer size mismatch');
-  const stride = width * 4;
-  const raw = Buffer.alloc((stride + 1) * height);
-  const src = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
-  for (let y = 0; y < height; y++) {
-    raw[y * (stride + 1)] = 0; // filter: none (keeps output deterministic and simple)
-    src.copy(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride);
-  }
+function header(width, height) {
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(width, 0);
   ihdr.writeUInt32BE(height, 4);
   ihdr[8] = 8;  // bit depth
   ihdr[9] = 6;  // color type RGBA
   ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
-  const idat = zlib.deflateSync(raw, { level: 9 });
-  return Buffer.concat([SIG, chunk('IHDR', ihdr), chunk('IDAT', idat), chunk('IEND', Buffer.alloc(0))]);
+  return chunk('IHDR', ihdr);
+}
+
+/** Compressed rows of a part of the picture: [x0, y0, x1, y1], or all of it. */
+function deflateRows(width, height, rgba, box, level) {
+  const [x0, y0, x1, y1] = box || [0, 0, width - 1, height - 1], stride = (x1 - x0 + 1) * 4, rows = y1 - y0 + 1;
+  const raw = Buffer.alloc((stride + 1) * rows);
+  const src = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  for (let y = 0; y < rows; y++) {
+    raw[y * (stride + 1)] = 0; // filter: none (keeps output deterministic and simple)
+    const from = ((y0 + y) * width + x0) * 4;
+    src.copy(raw, y * (stride + 1) + 1, from, from + stride);
+  }
+  return zlib.deflateSync(raw, { level });
+}
+
+/** Encode RGBA pixels (Uint8Array/Uint8ClampedArray length w*h*4) to a PNG Buffer. Deterministic. */
+function encodePNG(width, height, rgba) {
+  if (rgba.length !== width * height * 4) throw new Error('encodePNG: pixel buffer size mismatch');
+  return Buffer.concat([SIG, header(width, height), chunk('IDAT', deflateRows(width, height, rgba, null, 9)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+/**
+ * Encode an animated PNG, which browsers play and other programs show as its first frame.
+ * frames: [{ data: RGBA pixels, ms }], all of the same size. Only what changed from one frame to the next is stored.
+ */
+function encodeAPNG(width, height, frames) {
+  if (!frames.length) throw new Error('encodeAPNG: no frames');
+  const control = Buffer.alloc(8), parts = [SIG, header(width, height)];
+  control.writeUInt32BE(frames.length, 0);
+  parts.push(chunk('acTL', control));
+  let n = 0, last = null;
+  for (const f of frames) {
+    if (f.data.length !== width * height * 4) throw new Error('encodeAPNG: pixel buffer size mismatch');
+    let box = [0, 0, width - 1, height - 1];
+    if (last) {
+      const a = new Uint32Array(last.buffer, last.byteOffset, width * height), b = new Uint32Array(f.data.buffer, f.data.byteOffset, width * height);
+      box = [width, height, -1, -1];
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (a[y * width + x] !== b[y * width + x]) { if (x < box[0]) box[0] = x; if (x > box[2]) box[2] = x; if (y < box[1]) box[1] = y; if (y > box[3]) box[3] = y; }
+      if (box[2] < 0) box = [0, 0, 0, 0];
+    }
+    const info = Buffer.alloc(26);
+    [n++, box[2] - box[0] + 1, box[3] - box[1] + 1, box[0], box[1]].forEach((v, i) => info.writeUInt32BE(v, i * 4));
+    info.writeUInt16BE(Math.round(f.ms), 20); info.writeUInt16BE(1000, 22); // the last two bytes: keep the picture, replace the pixels
+    parts.push(chunk('fcTL', info));
+    const data = deflateRows(width, height, f.data, box, 6);
+    if (last) { const seq = Buffer.alloc(4); seq.writeUInt32BE(n++, 0); parts.push(chunk('fdAT', Buffer.concat([seq, data]))); } else parts.push(chunk('IDAT', data));
+    last = f.data;
+  }
+  parts.push(chunk('IEND', Buffer.alloc(0)));
+  return Buffer.concat(parts);
 }
 
 function paeth(a, b, c) {
@@ -124,4 +164,4 @@ function readPNGHeader(buf) {
   return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), depth: buf[24], colorType: buf[25] };
 }
 
-module.exports = { encodePNG, decodePNG, readPNGHeader };
+module.exports = { encodePNG, encodeAPNG, decodePNG, readPNGHeader };

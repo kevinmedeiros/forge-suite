@@ -2,6 +2,15 @@
 
 The three frameworks are released together, with the same version.
 
+## Unreleased
+
+- **Asset Forge 2D**: characters whose equipment changes how they look (`forge.character`). Each piece (hair, helmet, chest, gloves, legs, boots, cape, weapon, shield) is exported as its own sprite sheet with the same frames as the body, and `character.json` tells the game the order to draw them. The same piece fits four body shapes, follows every animation and works in 1, 2, 4 or 8 directions. Includes 21 ready-made pieces, five animations and a browser page to dress the character (`lab/character.html`).
+- **Asset Forge 2D**: animated sprites from a drawn character (`forge.figure`). One turnaround sheet, drawn by a person or an image generator, becomes sprite sheets of ten movements in up to eight directions, with exchangeable armour, weapons, shields, capes and swinging hair, and effects that follow the blade and the feet. The face is the same picture in every frame, while loose hair swings. The steps fit the length of the legs, blows gather, strike and hold, and the manifest gives the speed of the ground, so that feet do not slide in the game. Three commands cover the whole work: `prompt` writes the request for each sheet, `check-sheet` refuses a sheet that cannot work and says what to ask for, and `figure` makes the sheets, the layers and an animated preview.
+- **Asset Forge 2D**: a pixel art finish for drawn characters (`"look": "pixel"`): a few flat tones for each material, a dark outline and lines between the parts, from any sheet. `prompt --style` has three ready styles (`painted`, `anime`, `pixel`). New `cast` movement, and the manifest says in which frame and where a blow lands or a spell leaves.
+- **Asset Forge 2D**: robes and long skirts in `forge.figure`. They move as cloth that follows the legs and keeps its length; `prompt --robe` asks for a sheet that works. Shields (`"kind": "shield"`) turn with the left arm, and the new `block` movement raises them.
+- **Asset Forge 2D**: ready-made readers for Godot 4 and Phaser (`engines/`) that play figures, layers and effects from their JSON, say when a blow lands and how fast to move the figure.
+- **Asset Forge 2D**: animated effects of skills (`forge.effects` and the command `effect`): slash wave, spin, energy ball, explosion, ice, lightning, magic circle, healing light and more, in 17 colour ramps.
+
 ## 0.1.0
 
 First published version.

@@ -6,7 +6,7 @@
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const SCRIPTS = ['generate_ui_kit.js', 'generate_potion_icons.js', 'generate_wood_tile.js', 'generate_particles.js', 'generate_sprites.js'];
+const SCRIPTS = ['generate_ui_kit.js', 'generate_potion_icons.js', 'generate_wood_tile.js', 'generate_particles.js', 'generate_sprites.js', 'generate_characters.js'];
 
 module.exports = function build(forge, ctx) {
   for (const s of SCRIPTS) require('./' + s)(forge, ctx);

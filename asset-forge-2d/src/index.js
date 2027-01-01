@@ -12,6 +12,10 @@ const ui = require('./generators/ui');
 const icons = require('./generators/icons');
 const particles = require('./generators/particles');
 const tileable = require('./generators/tileable');
+const character = require('./generators/character');
+const figure = require('./generators/figure');
+const effects = require('./generators/skills'); // effects.js and the effects of skills
+const figureFile = require('./figurefile');
 const { fromPreset } = require('./preset');
 const sheet = require('./sheet');
 
@@ -39,6 +43,7 @@ module.exports = {
   savePNG,
   loadPNG,
   encodePNG: png.encodePNG,
+  encodeAPNG: png.encodeAPNG,
   decodePNG: png.decodePNG,
   rng: core.createRng,
   color: core,
@@ -51,6 +56,10 @@ module.exports = {
   icons,
   particles,
   tileable,
+  character,
+  figure,
+  figureFile,
+  effects,
   fromPreset,
   sheet,
 };
