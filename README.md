@@ -19,7 +19,7 @@ Music, 3D models and 2D art are written as plain JSON or scripts. A deterministi
 |---|---|---|
 | [**Music Forge**](music-forge/README.md) | Python + FluidSynth | Turns a JSON score (`songs/*.json`) into WAV/OGG game loops with click-free seams, played by **real recorded instruments** (`real:*` aliases on a General MIDI SoundFont). Optional `synth:*` presets for chiptune/retro. |
 | [**Asset Forge 3D**](asset-forge-3d/README.md) | Python + trimesh | Procedural 3D modeling (primitives, hierarchy/pivots, rig metadata), automatic 6-direction box UVs, procedural mesh texturing with all-direction contact AO, `.glb` export, validation and 4-angle turnaround review sheets. No Blender required. |
-| [**Asset Forge 2D**](asset-forge-2d/README.md) | Node.js, zero dependencies | Pixel-art sprites, 9-slice UI panels, buttons, bars, slots, icons, particles and seamless tileable textures exported as PNG, plus an interactive browser **parameter lab** that shares the exact same sources as Node (0-pixel difference). |
+| [**Asset Forge 2D**](asset-forge-2d/README.md) | Node.js, zero dependencies | Pixel-art sprites, 9-slice UI panels, buttons, bars, slots, icons, particles and seamless tileable textures exported as PNG, and **characters whose equipment changes how they look** (one sheet per piece, aligned in every pose and direction). Includes an interactive browser **lab** that shares the exact same sources as Node (0-pixel difference). |
 
 The three skills ship in `.claude/skills/` (Claude Code), `.agents/skills/` and `.codex/skills/` (Codex), so opening this folder in either agent discovers all three automatically.
 
@@ -35,7 +35,7 @@ More examples: [stone pillar](asset-forge-3d/out/dungeon_stone_pillar_turnaround
 
 ### Asset Forge 2D: RPG demo showcase
 
-![Asset Forge 2D showcase: sprites, icons, UI kit, particles and tileable textures](asset-forge-2d/out/showcase.png)
+![Asset Forge 2D showcase: sprites, icons, UI kit, particles, tileable textures and characters with equipment](asset-forge-2d/out/showcase.png)
 
 ### Music Forge: looping demos with real instruments
 
@@ -182,7 +182,7 @@ npm test
 cd ..
 ```
 
-Run these with the virtual environment active. To tweak 2D textures interactively, open `asset-forge-2d/lab/index.html` in a browser.
+Run these with the virtual environment active. To tweak 2D textures interactively, open `asset-forge-2d/lab/index.html` in a browser; to dress a character, open `asset-forge-2d/lab/character.html`.
 
 ## Using with Claude Code and Codex
 
@@ -211,6 +211,7 @@ Example prompts:
 - *"Use Music Forge to compose a 32-second orchestral village loop with real instruments (`real:*`) and save the .ogg to assets/audio/."*
 - *"Use Asset Forge 3D to model a medieval stone pillar, export the .glb and show me the turnaround sheet before making variants."*
 - *"Use Asset Forge 2D to generate a parchment 9-slice UI kit and potion icons as PNG."*
+- *"Use Asset Forge 2D to create a 48 px hero in 4 directions with leather and plate armor as separate layers I can swap in the game."*
 
 The installer writes the location of this repository into each installed skill, so the agent also finds the frameworks when it is opened in your game's folder. If you move `forge-suite`, run the installer again. Working inside the cloned repository also works without installing anything: Claude Code reads [`CLAUDE.md`](CLAUDE.md) and Codex reads [`AGENTS.md`](AGENTS.md).
 

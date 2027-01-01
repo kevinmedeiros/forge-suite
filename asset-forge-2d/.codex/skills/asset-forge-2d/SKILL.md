@@ -1,6 +1,6 @@
 ---
 name: asset-forge-2d
-description: Gera assets 2D de jogo (sprites pixel art, UI 9-slice, botões, barras, slots, ícones, partículas e texturas tileable) por código JavaScript com o Asset Forge 2D e exporta PNG para importar na engine. Use quando precisar criar ou ajustar sprites, interface, ícones, partículas/VFX 2D ou texturas de chão/parede, ou quando o usuário pedir para usar o Asset Forge 2D ou o laboratório de parâmetros.
+description: Gera assets 2D de jogo (sprites pixel art, UI 9-slice, botões, barras, slots, ícones, partículas, texturas tileable e personagens com equipamento que muda o visual) por código JavaScript com o Asset Forge 2D e exporta PNG para importar na engine. Use quando precisar criar ou ajustar sprites, interface, ícones, partículas/VFX 2D, texturas de chão/parede ou um personagem 2D customizável (armadura, capacete, botas, luvas, armas em camadas), ou quando o usuário pedir para usar o Asset Forge 2D ou o laboratório de parâmetros.
 ---
 
 # Asset Forge 2D
@@ -19,7 +19,7 @@ Não desenhe a interface proceduralmente dentro da engine (por exemplo, com _dra
 3. Gere: node <caminho>/asset-forge-2d/bin/asset-forge-2d.js build projects/<familia>/generate_<asset>.js --out <saida>
 4. Revise visualmente o PNG (abra a imagem). Para vários assets, monte uma folha: node bin/asset-forge-2d.js sheet <saida> --out <saida>/sheet.png
 5. Aprove primeiro **um asset base** da família; variações são cópias modificadas desse script (trocar cor, seed, forma) para manter coesão.
-6. Para ajuste fino de textura, use o laboratório lab/index.html: o usuário mexe nos parâmetros e exporta o **JSON do preset**, que gera a mesma imagem no Node com forge.fromPreset(preset).
+6. Para ajuste fino de textura, use o laboratório lab/index.html: o usuário mexe nos parâmetros e exporta o **JSON do preset**, que gera a mesma imagem no Node com forge.fromPreset(preset). Para personagens, lab/character.html exporta a **receita JSON**: forge.character.create(receita).render(receita.items).
 7. Importe os PNGs na engine. Pixel art: filtro **Nearest**; UI detalhada: filtro Linear/mipmaps conforme a engine.
 
 ## Receitas rápidas
@@ -49,6 +49,27 @@ module.exports = function build(forge, ctx) {
   ctx.saveJSON('particles/slash.frames', { frameWidth: slash.frameSize, frameHeight: slash.frameSize, frames: slash.frames });
 };
 ~~~
+
+## Personagem com equipamento
+
+Para personagem que troca de roupa, armadura ou arma, use forge.character. Não desenhe cada combinação nem cada peça quadro a quadro: uma peça é um conjunto de formas presas ao corpo e sai alinhada em todas as poses, direções e corpos.
+
+~~~js
+const heroi = forge.character.create({ body: 'average', height: 48, view: 'rpg', directions: 4 });   // view: 'side' para idle/plataforma
+const folhas = heroi.render(['hair_short', 'plate_helmet', 'plate_chest', 'plate_boots', 'sword',
+  { item: 'plate_chest', name: 'gold_chest', colors: { metal: '#d9a53a' } }]);
+folhas.save(ctx, 'personagens/heroi');                                                  // body.png, items/*.png, character.json
+ctx.save('personagens/previa', folhas.dress(['hair_short', 'gold_chest', 'sword']));    // para revisar
+~~~
+
+1. Combine com o usuário corpo, altura, câmera e direções **antes** de criar peças: mudar depois obriga a gerar todas as folhas de novo.
+2. Veja o que já existe com node bin/asset-forge-2d.js presets; recolorir uma peça pronta vem antes de criar outra.
+3. Peça nova: copie a mais parecida de src/generators/wardrobe.js para o script do projeto. Roupa e armadura usam shell (casca da parte do corpo); enfeites e armas usam on. Saias e robes precisam de over: ['thigh', 'shin', 'foot'].
+4. Revise a prévia ampliada (scaleNearest(4)) de frente, de lado e de costas, parado e atacando, antes de gerar o conjunto inteiro.
+5. Na engine: um sprite por camada, na ordem de draw do character.json, todos no mesmo quadro. Trocar equipamento é trocar a textura da camada. Respeite hides (o elmo esconde o cabelo).
+6. Cada corpo precisa do seu próprio conjunto de folhas.
+
+O formato das peças, o character.json e os limites estão no README, em "Personagem com equipamento".
 
 ## Regras de qualidade
 

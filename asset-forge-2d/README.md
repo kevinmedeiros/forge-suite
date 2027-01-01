@@ -1,6 +1,6 @@
 # Asset Forge 2D
 
-Biblioteca **JavaScript / Node.js** para gerar assets 2D de jogo **por código** e exportar **PNG**: sprites pixel art, UI (painéis 9-slice, botões, barras, slots), ícones, partículas e texturas tileable. Inclui um **laboratório de parâmetros** em HTML para ajustar texturas ao vivo.
+Biblioteca **JavaScript / Node.js** para gerar assets 2D de jogo **por código** e exportar **PNG**: sprites pixel art, UI (painéis 9-slice, botões, barras, slots), ícones, partículas, texturas tileable e **personagens com equipamento que muda o visual**. Inclui um **laboratório** em HTML para ajustar texturas e vestir personagens ao vivo.
 
 > **Filosofia.** O Asset Forge 2D segue a ideia de *arte como código*: uma biblioteca JavaScript desenha ilustrações, UI, ícones, partículas e sprites por código e renderiza tudo em PNG para importar no jogo. Um laboratório no navegador permite ajustar cores, preset, intensidade das rampas, recorte do papel, densidade do ruído, quantidade de tábuas/riscos e resolução (pixel art vs detalhado), e exportar os parâmetros como JSON.
 
@@ -19,7 +19,7 @@ npm test                                   # testes automatizados (node --test)
 npm run demo                               # gera projects/rpg_demo -> out/ + out/showcase.png
 npm run build-asset -- projects/rpg_demo/generate_ui_kit.js --out out
 node bin/asset-forge-2d.js sheet out --out out/contact_sheet.png --columns 8
-npm run lab                                # mostra o caminho de lab/index.html (abra no navegador)
+npm run lab                                # mostra o caminho das páginas do laboratório (abra no navegador)
 ~~~
 
 ## CLI
@@ -28,8 +28,8 @@ npm run lab                                # mostra o caminho de lab/index.html 
 |---|---|
 | node bin/asset-forge-2d.js build <script.js> [--out <dir>] | Executa um script de asset. Padrão de saída: out/ ao lado do script. |
 | node bin/asset-forge-2d.js sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title T] | Monta uma folha de contato rotulada com todos os PNG da pasta (recursivo). |
-| node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites e paletas. |
-| node bin/asset-forge-2d.js lab | Imprime o caminho do laboratório. |
+| node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites, peças/corpos/animações de personagem e paletas. |
+| node bin/asset-forge-2d.js lab | Imprime o caminho das duas páginas do laboratório (texturas/UI e personagem). |
 
 Um erro aparece em poucas linhas, com a linha do seu script que o causou. Acrescente --traceback ao comando para ver o erro completo.
 
@@ -84,7 +84,96 @@ forge.savePNG(c, 'arquivo.png');  forge.loadPNG('arquivo.png');
 | forge.icons | potion({ size, liquid, shape: 'round'/'flask'/'tall'/'diamond', fill, glow }), sword, shield, gem, key, scroll, icon(nome, opts) |
 | forge.particles | glow, spark, smoke, slash, ring, particle(nome, { size, frames, color, seed }) -> { image, frames, frameSize } (quadros em linha) |
 | forge.tileable | tileable({ preset, seed, resolution, noise_density, plank_count, ramp_intensity, mode }), repeat(tile, nx, ny), seamScore(tile); presets: wood, wood_dark, dungeon_stone, brick, cobble, grass, dirt |
+| forge.character | create({ body, height, view, directions, animations, ... }).render(peças) -> folhas do corpo e de cada peça; item(nome ou definição); ITEMS, BODIES, VIEWS, SLOTS, ANIMATIONS. Veja a seção abaixo. |
 | forge.fromPreset | fromPreset(preset): gera a imagem de um JSON exportado pelo laboratório (qualquer preset de tile, paper, paper_dark, panel ou button) |
+
+## Personagem com equipamento (forge.character)
+
+Gera um personagem em pixel art e **uma folha separada para cada peça de equipamento** (cabelo, capacete, peito, luvas, pernas, botas, capa, arma e escudo). Todas as folhas têm os mesmos quadros do corpo: para vestir o personagem, o jogo só desenha uma folha em cima da outra.
+
+O personagem é um boneco com esqueleto e cada peça é presa às partes do corpo. Por isso a mesma peça acompanha todas as poses e direções e serve em qualquer corpo, sem redesenhar nada.
+
+~~~js
+module.exports = function build(forge, ctx) {
+  const heroi = forge.character.create({
+    body: 'average',      // average, slim, brute, chibi ou { base: 'slim', head: 0.35 }
+    height: 48,           // altura em pixels; o quadro tem o dobro (frame muda isso)
+    view: 'rpg',          // side (idle, plataforma), rpg (2.5D visto de cima), isometric, ou o ângulo da câmera em graus
+    directions: 4,        // 1, 2, 4, 8 ou uma lista como ['s', 'e']
+    skin: '#e8b48a',      // também: eyes, underwear, outline: false
+    // animations: ['idle', 'walk']   padrão: idle, walk, attack, hurt, die
+  });
+  const folhas = heroi.render([
+    'hair_short', 'plate_helmet', 'plate_chest', 'leather_boots', 'sword',
+    { item: 'plate_chest', name: 'gold_chest', colors: { metal: '#d9a53a' } },   // a mesma peça em outra cor
+  ]);
+  folhas.save(ctx, 'personagens/heroi');
+  ctx.save('personagens/heroi_vestido', folhas.dress(['hair_short', 'gold_chest', 'sword']));   // prévia já montada
+};
+~~~
+
+save grava body.png, items/<peça>.back.png e items/<peça>.front.png (só as que têm pixels) e character.json. Uma peça pode ter duas folhas porque parte dela passa por trás do corpo (o braço do outro lado, a capa vista de frente). Os pixels que o corpo esconde já vêm apagados.
+
+### No jogo
+
+character.json tem tudo o que a engine precisa: frame (lado do quadro), pivot (ponto dos pés), directions, animations (row, frames, ms de cada quadro, loop e hit, o quadro em que o golpe acerta), items e **draw, a ordem de desenho das camadas**.
+
+~~~js
+// vestido = { helmet: 'plate_helmet', chest: 'gold_chest', weapon: 'sword' }
+const linha = anim.row + json.directions.indexOf(direcao);           // linha da folha; a coluna é o quadro
+const escondidos = Object.values(vestido).flatMap((n) => json.items[n].hides || []);   // o elmo esconde o cabelo
+for (const camada of json.draw) {                                    // 'body', 'cape.back', ..., 'chest.front', ...
+  const [slot, lado] = camada.split('.');
+  const folha = camada === 'body' ? json.body : !escondidos.includes(slot) && vestido[slot] && json.items[vestido[slot]][lado];
+  if (folha) desenhar(folha, coluna * json.frame, linha * json.frame, json.frame, json.frame);
+}
+~~~
+
+Na prática: um sprite por camada, na ordem de draw, todos no mesmo quadro. Trocar de equipamento é trocar a textura do sprite daquela camada. Use filtro Nearest.
+
+### Peças prontas
+
+| Slot | Peças |
+|---|---|
+| hair | hair_short, hair_long |
+| helmet | leather_hood, plate_helmet, mage_hat |
+| chest | leather_tunic, plate_chest, mage_robe |
+| gloves | leather_gloves, plate_gloves, mage_gloves |
+| legs | trousers, plate_legs |
+| boots | leather_boots, plate_boots, mage_shoes |
+| cape | cape |
+| weapon | sword, axe, staff |
+| offhand | shield |
+
+### Criar uma peça
+
+Uma peça é uma lista de formas presas ao corpo:
+
+~~~js
+const elmo = {
+  name: 'horned_helmet', slot: 'helmet', hides: ['hair'],
+  colors: { metal: '#7d7468', chifre: '#e6dcc2' },
+  finish: { metal: 'metal' },                                          // cloth (padrão), leather, metal, skin, glow
+  parts: [
+    { shell: 'head', grow: 0.16, range: [0.05, 1], color: 'metal' },   // casca: copia a cabeça, 16% maior, só a metade de cima
+    { on: 'head', shape: 'cone', at: [1.5, 0.8, 0], size: [0.22, 0.6, 0.22], top: 0.1, rotate: [0, 0, -40], mirror: true, color: 'chifre' },
+  ],
+};
+~~~
+
+- **shell** copia a forma de uma parte do corpo; grow engrossa e range corta de baixo (-1) até em cima (1). É o jeito certo para roupa e armadura, porque sempre cobre o corpo.
+- **on** prende outra forma (ellipsoid, box, cone ou limb) a uma parte. at e size são em unidades da parte: [1, 1, 1] é a esquerda, o topo e a frente dela. Com units: 'height' são frações da altura do personagem (armas). top é a largura do topo do cone e mirror repete do outro lado.
+- **Partes:** head, neck, torso, hips, upperArm, foreArm, hand, thigh, shin, foot. As dos braços e pernas valem para os dois lados; use .L ou .R para um só (hand.R segura a arma, foreArm.L o escudo).
+- **over: ['thigh', 'shin', 'foot']** em saias e robes impede que a perna atravesse o pano.
+- **weight** acima de 1 preserva detalhes pequenos, como uma fivela.
+
+Todas as peças prontas estão em src/generators/wardrobe.js e servem de modelo. Animação nova também é dado: poses: { acenar: { ms: 120, poses: [{ armL: [150, 20, 20, 0] }, ...] } } (ângulos em graus; veja STANCE e ANIMATIONS em src/generators/character.js).
+
+### Limites
+
+- O estilo é pixel art a partir de formas simples, pensado para personagens de 32 a 96 px. Para arte pintada à mão, use body.png como molde: desenhe por cima dos quadros e o resultado continua alinhado.
+- Cada corpo precisa das suas próprias folhas (a mesma peça em average e brute são imagens diferentes). Gere um conjunto por corpo que o jogo usar.
+- A ordem das camadas é fixa. Em poucos quadros, peças que se cruzam (a mão na frente da capa, por exemplo) podem ficar na ordem errada por alguns pixels.
 
 ## Laboratório de parâmetros (lab/index.html)
 
@@ -104,9 +193,18 @@ const img = forge.fromPreset(preset);   // tiles, papel, painel e botão
 
 Fluxo sugerido: você ajusta no laboratório, exporta o JSON e entrega ao agente para produzir os assets finais.
 
+### Personagem (lab/character.html)
+
+A segunda página veste o personagem ao vivo: escolha corpo, câmera, direções, animação, uma peça por slot e as cores de cada uma. Exporta o **PNG** já vestido e a **receita JSON**, que gera o mesmo personagem no Node:
+
+~~~js
+const receita = require('./personagem.json');
+forge.character.create(receita).render(receita.items).save(ctx, 'personagens/heroi');
+~~~
+
 ## Demo RPG
 
-projects/rpg_demo/ contém SPEC.md (direção de arte), generate_ui_kit.js, generate_potion_icons.js, generate_wood_tile.js, generate_particles.js, generate_sprites.js, showcase.js e build_all.js. npm run demo gera tudo em out/, incluindo out/showcase.png.
+projects/rpg_demo/ contém SPEC.md (direção de arte), generate_ui_kit.js, generate_potion_icons.js, generate_wood_tile.js, generate_particles.js, generate_sprites.js, generate_characters.js, showcase.js e build_all.js. npm run demo gera tudo em out/, incluindo out/showcase.png.
 
 ## Usar com Claude Code e Codex
 
@@ -129,17 +227,19 @@ asset-forge-2d/
   src/font.js                  Fonte bitmap 5x7 (UMD)
   src/preset.js                forge.fromPreset: JSON do laboratório -> imagem (UMD)
   src/sheet.js                 Folha de contato
-  src/generators/              sprite.js, icons.js, particles.js; ui.js e tileable.js (UMD)
+  src/solids.js                Formas 3D simples desenhadas por raios, base dos personagens (UMD)
+  src/generators/              sprite.js, icons.js, particles.js; ui.js, tileable.js, character.js e wardrobe.js (UMD)
   src/index.js                 API pública
-  lab/index.html               Laboratório de parâmetros
+  lab/index.html               Laboratório de parâmetros (texturas e UI)
+  lab/character.html           Laboratório de personagem e equipamento
   projects/rpg_demo/           Demo
-  test/forge.test.js           Testes (node --test)
+  test/                        Testes (node --test)
   out/                         PNGs gerados
 ~~~
 
 ## Testes
 
-npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node.
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem.
 
 ## Licença
 

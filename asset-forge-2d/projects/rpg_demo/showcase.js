@@ -24,7 +24,7 @@ function drawScaled(dst, src, dx, dy, s) {
 function compose(forge, out) {
   forge = forge || forgeDefault;
   const L = (p) => forge.loadPNG(path.join(out, p));
-  const W = 1280, H = 1110;
+  const W = 1280, H = 1490;
   const c = forge.createCanvas(W, H, { mode: 'smooth' });
   const bg = (x, y) => {
     const n = forge.noise.fbm(x / 180, y / 180, 9, { octaves: 3 });
@@ -111,6 +111,14 @@ function compose(forge, out) {
     }
     px += g.w + gap;
   }
+
+  // --- Characters
+  title('PERSONAGEM COM EQUIPAMENTO (UMA FOLHA POR PEÇA)', 32, 1082);
+  drawScaled(c, L('characters/equipment.png'), 64, 1106, 2);
+  ['CORPO', '+ CABELO', '+ PERNAS', '+ BOTAS', '+ PEITO', '+ LUVAS', '+ CAPACETE', '+ CAPA E ARMAS'].forEach((t, i) => label(t, 136 + i * 144, 1258, 'center'));
+  drawScaled(c, L('characters/bodies.png'), 64, 1284, 2);
+  ['MÉDIO', 'MAGRO', 'FORTE', 'CHIBI', 'COURO', 'MAGO', 'OUTRAS CORES', 'PEÇA NOVA'].forEach((t, i) => label(t, 136 + i * 144, 1446, 'center'));
+  label('A MESMA ARMADURA EM QUATRO CORPOS, E OUTROS CONJUNTOS', 64, 1466);
 
   const file = path.join(out, 'showcase.png');
   forge.savePNG(c, file);

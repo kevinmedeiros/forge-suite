@@ -2,6 +2,10 @@
 
 The three frameworks are released together, with the same version.
 
+## Unreleased
+
+- **Asset Forge 2D**: characters whose equipment changes how they look (`forge.character`). Each piece (hair, helmet, chest, gloves, legs, boots, cape, weapon, shield) is exported as its own sprite sheet with the same frames as the body, and `character.json` tells the game the order to draw them. The same piece fits four body shapes, follows every animation and works in 1, 2, 4 or 8 directions. Includes 21 ready-made pieces, five animations and a browser page to dress the character (`lab/character.html`).
+
 ## 0.1.0
 
 First published version.

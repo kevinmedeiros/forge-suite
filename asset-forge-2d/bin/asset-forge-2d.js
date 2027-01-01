@@ -2,7 +2,7 @@
 // Asset Forge 2D CLI
 //   asset-forge-2d build <script.js> [--out <dir>] [-- args...]
 //   asset-forge-2d sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title TEXT]
-//   asset-forge-2d lab            (prints the path to lab/index.html)
+//   asset-forge-2d lab            (prints the paths to the lab pages)
 //   asset-forge-2d presets        (lists generators/presets)
 'use strict';
 const fs = require('fs');
@@ -79,7 +79,7 @@ function usage() {
     'Usage:',
     '  node bin/asset-forge-2d.js build <script.js> [--out <dir>]   Run an asset script (exports a function or { build })',
     '  node bin/asset-forge-2d.js sheet <dir> --out <sheet.png>     Pack PNGs in <dir> into a labelled contact sheet',
-    '  node bin/asset-forge-2d.js lab                               Show the Parameter Lab path',
+    '  node bin/asset-forge-2d.js lab                               Show the paths of the lab pages (textures/UI and characters)',
     '  node bin/asset-forge-2d.js presets                           List generators and presets',
     '',
     'Add --traceback to see the full error when a command fails.',
@@ -141,7 +141,7 @@ async function main(opts) {
   const cmd = opts._[0];
   if (cmd === 'build') return build(opts);
   if (cmd === 'sheet') return sheet(opts);
-  if (cmd === 'lab') { console.log(path.resolve(__dirname, '..', 'lab', 'index.html')); return; }
+  if (cmd === 'lab') { for (const page of ['index.html', 'character.html']) console.log(path.join(FRAMEWORK, 'lab', page)); return; }
   if (cmd === 'presets') {
     console.log(JSON.stringify({
       tileable: Object.keys(forge.tileable.PRESETS),
@@ -149,6 +149,9 @@ async function main(opts) {
       icons: Object.keys(forge.icons.ICONS),
       particles: Object.keys(forge.particles.PARTICLES),
       sprites: Object.keys(forge.sprite.TEMPLATES),
+      characterItems: Object.fromEntries(forge.character.SLOTS.map((slot) => [slot, Object.keys(forge.character.ITEMS).filter((k) => forge.character.ITEMS[k].slot === slot)])),
+      characterBodies: Object.keys(forge.character.BODIES),
+      characterAnimations: Object.keys(forge.character.ANIMATIONS),
       palettes: Object.keys(forge.PALETTES),
     }, null, 2));
     return;

@@ -25,6 +25,7 @@ Direção de arte para os assets 2D desta demo. Todo agente (Claude Code ou Code
 | generate_wood_tile.js | out/tiles/ | Madeira 128px, 4 tábuas, seed 12, + versão pixel art 32px e madeira escura; pedra, tijolo, pedras de rua, grama, terra; cada uma com repetição 2×2 para conferir emenda. |
 | generate_particles.js | out/particles/ | Folhas em linha: glow, spark (6), smoke (8), slash (6), ring (6), com JSON de quadros. |
 | generate_sprites.js | out/sprites/ | Pixel art 16px: hero, guard (simétrico, em camadas), slime, coin, heart; outline; folha de personagens; animação bob do slime. |
+| generate_characters.js | out/characters/ | Herói de 48px em 4 direções (parado, andando, ataque, dano, queda) com uma folha por peça de equipamento, mais character.json; prévias equipment.png (vestindo peça por peça) e bodies.png (a mesma armadura em quatro corpos). |
 
 ## Regras
 - Gerar no Asset Forge 2D e importar PNG na engine; não desenhar UI procedural dentro da engine.

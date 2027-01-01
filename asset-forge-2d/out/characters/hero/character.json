@@ -1,0 +1,221 @@
+{
+  "frame": 96,
+  "columns": 8,
+  "pivot": {
+    "x": 48,
+    "y": 74
+  },
+  "directions": [
+    "s",
+    "e",
+    "n",
+    "w"
+  ],
+  "animations": {
+    "idle": {
+      "row": 0,
+      "frames": 4,
+      "ms": [
+        220,
+        220,
+        220,
+        220
+      ],
+      "loop": true
+    },
+    "walk": {
+      "row": 4,
+      "frames": 8,
+      "ms": [
+        90,
+        90,
+        90,
+        90,
+        90,
+        90,
+        90,
+        90
+      ],
+      "loop": true
+    },
+    "attack": {
+      "row": 8,
+      "frames": 6,
+      "ms": [
+        110,
+        130,
+        50,
+        60,
+        90,
+        110
+      ],
+      "loop": false,
+      "hit": 3
+    },
+    "hurt": {
+      "row": 12,
+      "frames": 3,
+      "ms": [
+        70,
+        120,
+        110
+      ],
+      "loop": false
+    },
+    "die": {
+      "row": 16,
+      "frames": 5,
+      "ms": [
+        110,
+        110,
+        90,
+        90,
+        400
+      ],
+      "loop": false
+    }
+  },
+  "body": "body.png",
+  "draw": [
+    "body",
+    "cape.back",
+    "offhand.back",
+    "weapon.back",
+    "legs.back",
+    "boots.back",
+    "chest.back",
+    "gloves.back",
+    "hair.back",
+    "legs.front",
+    "boots.front",
+    "chest.front",
+    "cape.front",
+    "hair.front",
+    "helmet.front",
+    "weapon.front",
+    "gloves.front",
+    "offhand.front"
+  ],
+  "items": {
+    "hair_short": {
+      "slot": "hair",
+      "back": "items/hair_short.back.png",
+      "front": "items/hair_short.front.png"
+    },
+    "plate_legs": {
+      "slot": "legs",
+      "back": "items/plate_legs.back.png",
+      "front": "items/plate_legs.front.png"
+    },
+    "plate_boots": {
+      "slot": "boots",
+      "back": "items/plate_boots.back.png",
+      "front": "items/plate_boots.front.png"
+    },
+    "plate_chest": {
+      "slot": "chest",
+      "back": "items/plate_chest.back.png",
+      "front": "items/plate_chest.front.png"
+    },
+    "plate_gloves": {
+      "slot": "gloves",
+      "back": "items/plate_gloves.back.png",
+      "front": "items/plate_gloves.front.png"
+    },
+    "plate_helmet": {
+      "slot": "helmet",
+      "front": "items/plate_helmet.front.png",
+      "hides": [
+        "hair"
+      ]
+    },
+    "cape": {
+      "slot": "cape",
+      "back": "items/cape.back.png",
+      "front": "items/cape.front.png"
+    },
+    "sword": {
+      "slot": "weapon",
+      "back": "items/sword.back.png",
+      "front": "items/sword.front.png"
+    },
+    "shield": {
+      "slot": "offhand",
+      "back": "items/shield.back.png",
+      "front": "items/shield.front.png"
+    },
+    "leather_hood": {
+      "slot": "helmet",
+      "front": "items/leather_hood.front.png",
+      "hides": [
+        "hair"
+      ]
+    },
+    "leather_tunic": {
+      "slot": "chest",
+      "back": "items/leather_tunic.back.png",
+      "front": "items/leather_tunic.front.png"
+    },
+    "leather_gloves": {
+      "slot": "gloves",
+      "back": "items/leather_gloves.back.png",
+      "front": "items/leather_gloves.front.png"
+    },
+    "leather_boots": {
+      "slot": "boots",
+      "back": "items/leather_boots.back.png",
+      "front": "items/leather_boots.front.png"
+    },
+    "trousers": {
+      "slot": "legs",
+      "back": "items/trousers.back.png",
+      "front": "items/trousers.front.png"
+    },
+    "axe": {
+      "slot": "weapon",
+      "back": "items/axe.back.png",
+      "front": "items/axe.front.png"
+    },
+    "hair_long": {
+      "slot": "hair",
+      "back": "items/hair_long.back.png",
+      "front": "items/hair_long.front.png"
+    },
+    "mage_hat": {
+      "slot": "helmet",
+      "front": "items/mage_hat.front.png"
+    },
+    "mage_robe": {
+      "slot": "chest",
+      "back": "items/mage_robe.back.png",
+      "front": "items/mage_robe.front.png"
+    },
+    "mage_gloves": {
+      "slot": "gloves",
+      "back": "items/mage_gloves.back.png",
+      "front": "items/mage_gloves.front.png"
+    },
+    "mage_shoes": {
+      "slot": "boots",
+      "back": "items/mage_shoes.back.png",
+      "front": "items/mage_shoes.front.png"
+    },
+    "staff": {
+      "slot": "weapon",
+      "back": "items/staff.back.png",
+      "front": "items/staff.front.png"
+    },
+    "gold_chest": {
+      "slot": "chest",
+      "back": "items/gold_chest.back.png",
+      "front": "items/gold_chest.front.png"
+    },
+    "horned_helmet": {
+      "slot": "helmet",
+      "front": "items/horned_helmet.front.png",
+      "hides": [
+        "hair"
+      ]
+    }
+  }
+}

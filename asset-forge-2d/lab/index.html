@@ -4,57 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Asset Forge 2D - Parameter Lab</title>
-<style>
-  :root { --bg:#1f1c19; --panel:#2b2723; --ink:#efe3c8; --muted:#b3a68c; --accent:#d8a83a; --line:#3d3731; }
-  * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header { padding:14px 20px; border-bottom:1px solid var(--line); display:flex; align-items:baseline; gap:14px; }
-  header h1 { font-size:18px; margin:0; letter-spacing:.04em; }
-  header span { color:var(--muted); font-size:12px; }
-  main { display:grid; grid-template-columns: 320px 1fr; gap:18px; padding:18px 20px; }
-  .controls { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:14px; }
-  .controls h2 { font-size:12px; text-transform:uppercase; letter-spacing:.08em; color:var(--muted); margin:14px 0 6px; }
-  .controls h2:first-child { margin-top:0; }
-  label.row { display:grid; grid-template-columns: 120px 1fr 44px; align-items:center; gap:8px; margin:6px 0; }
-  label.row output { text-align:right; color:var(--accent); font-variant-numeric: tabular-nums; }
-  input[type=range] { width:100%; accent-color: var(--accent); }
-  select, input[type=number], input[type=text] { background:#1a1714; color:var(--ink); border:1px solid var(--line); border-radius:4px; padding:4px 6px; width:100%; }
-  .colors { display:flex; flex-wrap:wrap; gap:6px; }
-  .colors input[type=color] { width:34px; height:28px; border:1px solid var(--line); background:none; padding:0; }
-  .btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
-  button { background:var(--accent); color:#1f1c19; border:0; border-radius:5px; padding:7px 12px; font-weight:600; cursor:pointer; }
-  button.secondary { background:#3d3731; color:var(--ink); }
-  .stage { display:flex; flex-direction:column; gap:12px; min-width:0; }
-  .views { display:flex; flex-wrap:wrap; gap:18px; align-items:flex-start; }
-  .view { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:12px; max-width:100%; }
-  .scroll { overflow:auto; }
-  #view { max-width:100%; }
-  .view h3 { margin:0 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.08em; }
-  canvas { image-rendering: pixelated; background:
-     repeating-conic-gradient(#3a3530 0 25%, #34302b 0 50%) 0 0/16px 16px; display:block; }
-  textarea { width:100%; min-height:150px; background:#1a1714; color:#d8ccb0; border:1px solid var(--line); border-radius:6px; font:12px ui-monospace, Menlo, Consolas, monospace; padding:8px; }
-  .hint { color:var(--muted); font-size:12px; }
-  .check { display:flex; align-items:center; gap:6px; margin:6px 0; }
-  /* Phones and narrow windows: one column, with the result always visible above the controls */
-  @media (max-width: 800px) {
-    header { flex-direction:column; gap:2px; padding:10px 12px; }
-    main { display:flex; flex-direction:column; gap:12px; padding:12px; }
-    .stage, .views { display:contents; }
-    .view { order:2; }
-    .result { order:0; position:sticky; top:0; z-index:1; display:flex; flex-direction:column; align-items:center; box-shadow:0 6px 12px rgba(0,0,0,.45); }
-    .result h3 { display:none; }
-    .controls { order:1; }
-    label.row { margin:10px 0; }
-    select, input[type=number], textarea { font-size:16px; } /* smaller text makes iOS zoom in on focus */
-    .colors input[type=color] { width:40px; height:40px; }
-    button { padding:10px 14px; }
-  }
-</style>
+<link rel="stylesheet" href="lab.css">
 </head>
 <body>
 <header>
   <h1>ASSET FORGE 2D · PARAMETER LAB</h1>
   <span>Mesmo código do gerador Node: o JSON exportado gera os mesmos pixels com forge.fromPreset(preset)</span>
+  <a href="character.html">Personagem e equipamento →</a>
 </header>
 <main>
   <section class="controls">

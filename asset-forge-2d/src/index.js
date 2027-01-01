@@ -12,6 +12,7 @@ const ui = require('./generators/ui');
 const icons = require('./generators/icons');
 const particles = require('./generators/particles');
 const tileable = require('./generators/tileable');
+const character = require('./generators/character');
 const { fromPreset } = require('./preset');
 const sheet = require('./sheet');
 
@@ -51,6 +52,7 @@ module.exports = {
   icons,
   particles,
   tileable,
+  character,
   fromPreset,
   sheet,
 };
