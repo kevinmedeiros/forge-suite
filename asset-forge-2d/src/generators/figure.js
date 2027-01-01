@@ -1,0 +1,504 @@
+// Asset Forge 2D - animated sprites from a drawn character. Input: a turnaround sheet (front, left profile, back, right profile)
+// on flat green, and one more sheet for each set of equipment, drawn over the same pose. The sheets are read and checked by the
+// program; a sheet that cannot work is refused with the sentence to ask for. Output: sprite sheets of every movement and
+// direction, effects that follow the blade and the feet, exchangeable layers, and a manifest for the game.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./turnaround'), require('./sheetread'), require('./motions'), require('./effects'), require('./figureprompts'));
+  else { root.AF2D = root.AF2D || {}; root.AF2D.figure = factory(root.AF2D.turnaround, root.AF2D.sheetread, root.AF2D.motions, root.AF2D.effects, root.AF2D.figureprompts); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (T, reader, motions, fx, prompts) {
+'use strict';
+const { clamp, lerp, smooth, along, Canvas } = T;
+const SLOTS = ['head', 'chest', 'gloves', 'legs', 'boots'], ITEM_KINDS = ['weapon', 'hip', 'cape', 'hair'];
+const GROUP = { torso: 0, head: 1, 'arm.L': 2, 'arm.R': 3, 'leg.L': 4, 'leg.R': 5, weapon: 6, hip: 7, cape: 8, hair: 9 };
+const BONE = { torso: 'chest', head: 'head', 'arm.L': 'upper.L', 'arm.R': 'upper.R', 'leg.L': 'thigh.L', 'leg.R': 'thigh.R' };
+/** Camera height in degrees: 0 looks from the side (platform, idle), 90 from the top. */
+const VIEWS = { side: 4, rpg: 26, isometric: 35 };
+const YAW = { s: 0, se: 45, e: 90, ne: 135, n: 180, nw: 225, w: 270, sw: 315 };
+const DIRECTIONS = { 1: ['s'], 2: ['e', 'w'], 4: ['s', 'e', 'n', 'w'], 8: ['s', 'se', 'e', 'ne', 'n', 'nw', 'w', 'sw'] };
+const median = (l) => l.slice().sort((a, b) => a - b)[l.length >> 1], own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+const pick = (table, key, what) => { if (!own(table, key)) throw new Error('Unknown ' + what + ': ' + key + ' (have ' + Object.keys(table).join(', ') + ')'); return table[key]; };
+const copy = (img) => ({ width: img.width, height: img.height, data: Uint8ClampedArray.from(img.data) });
+const odd = (v) => Math.max(3, Math.round(v) | 1);
+
+/**
+ * Can this picture be used? { ok, problems: [{ level: error, warning or note, code, text, fix }] }. fix is the sentence to add to the request.
+ * opts: { kind: 'turnaround', 'diagonal' or 'items', views: order of the turnaround, count: how many items }
+ */
+function check(image, opts) {
+  const o = Object.assign({ kind: 'turnaround' }, opts), r = pick({ turnaround: () => reader.read(image, o.views ? { views: o.views } : {}), diagonal: () => reader.readLoose(image, 'diagonal'), items: () => reader.readLoose(image, 'items', o.count) }, o.kind, 'kind of sheet')();
+  return { ok: r.ok, problems: r.problems };
+}
+function need(r, name) {
+  if (r.ok) return r;
+  const list = r.problems.filter((p) => p.level === 'error');
+  const e = new Error('The ' + name + ' cannot be used:\n' + list.map((p) => '- ' + p.text + ' ' + p.fix).join('\n'));
+  e.problems = r.problems;
+  throw e;
+}
+
+// ---------- a sheet that was read ----------
+
+/** Row where the equipment of a limb changes (sleeve to glove, trousers to boot): the strongest change of colour and width. */
+function border(r, full, part, lo, hi) {
+  const c = r.front, rows = [], step = 2, cb = r.back, wide = (v) => r.V[v].x1;
+  for (let y = Math.round(r.by(hi) - r.U * 0.03); y <= r.by(lo) + r.U * 0.03; y += step) {
+    const s = part === 'arm' ? along(r.cut, y) : 0, sum = [0, 0, 0, 0, 0];
+    for (const [v, m] of [['front', c], ['back', cb]]) for (const [a, b] of [[r.V[v].x0, m - s], [m + s, wide(v)]]) for (const run of T.runs(full, y, Math.round(a), Math.round(b))) {
+      for (let x = run[0]; x <= run[1]; x += 2) { const i = (y * full.width + x) * 4; sum[0] += full.data[i]; sum[1] += full.data[i + 1]; sum[2] += full.data[i + 2]; sum[3]++; }
+      sum[4] += run[1] - run[0];
+    }
+    rows.push([y, sum[0] / (sum[3] || 1), sum[1] / (sum[3] || 1), sum[2] / (sum[3] || 1), sum[4] / r.U * 260]);
+  }
+  const n = Math.max(3, Math.round((r.U * 0.022) / step)), gap = Math.max(1, Math.round((r.U * 0.004) / step)), avg = (a, b, e) => { let t = 0; for (let i = a; i < b; i++) t += rows[i][e]; return t / (b - a); };
+  let best = null, power = 0;
+  for (let i = n + gap; i < rows.length - n - gap; i++) {
+    const t = (r.base - rows[i][0]) / r.U;
+    if (t < lo || t > hi) continue;
+    const d = Math.hypot(...[1, 2, 3, 4].map((e) => avg(i - gap - n, i - gap, e) - avg(i + gap, i + gap + n, e)));
+    if (d > power) { power = d; best = rows[i][0]; }
+  }
+  return { y: best, power };
+}
+
+/** Everything the volumes need to know about a sheet. body: the sheet of the body, whose skeleton all the others share. */
+function guides(r, name, body, cuts) {
+  const full = T.unline(copy(r.img), odd(r.U * 0.0065)), whole = r.whole === r.img ? full : T.unline(copy(r.whole), odd(r.U * 0.0065)), { V, U } = r, C = { front: r.front, back: r.back }, left = r.axis.left, right = r.axis.right;
+  // the same body in a picture of another size; small differences are only the way it was drawn
+  let scale = 1;
+  if (body) { const q = ['crotch', 'hand', 'pit', 'should'].map((k) => (r.base - r[k]) / (body.r.base - body.r[k])); scale = median(q); if (Math.abs(scale - 1) < 0.025) scale = 1; }
+  const H = body ? body.H * scale : r.height, rig = { base: r.base, height: H, front: r.front, left, right }, py = (t) => r.base - t * H, ty = (y) => (r.base - y) / H;
+  const cols = (v) => [V[v].x0 - 3, V[v].x1 + 3], memo = new Map(), row = (v, y) => { const q = Math.round(y), key = V[v].x0 * 8192 + q; let e = memo.get(key); if (!e) memo.set(key, (e = T.runs(full, q, ...cols(v)))); return e; };
+  const close = U * 0.0116, soft = (fn) => (y) => { const m = fn(y), s = [0, 0]; let n = 0; for (let i = -6; i <= 6; i += 2) { const e = fn(y + i); if (Math.abs(e[0] - m[0]) + Math.abs(e[1] - m[1]) < close) { s[0] += e[0]; s[1] += e[1]; n++; } } return n ? [s[0] / n, s[1] / n] : m; };
+  const widest = (v, y, a, b) => { let best = null; for (const e of row(v, y)) { const p = Math.max(a, e[0]), q = Math.min(b, e[1]); if (q - p > 1 && (!best || q - p > best[1] - best[0])) best = [p, q]; } return best || [(a + b) / 2, (a + b) / 2 + 0.5]; };
+  const joined = r.pit + U * 0.018; // above this row arm and torso are one: both go a little over the seam
+  const view = (v) => ({
+    torso: (over) => soft((y) => { const s = along(r.cut, y), o = y < joined ? over : 0; return widest(v, y, C[v] - s - o, C[v] + s + o); }),
+    arm: (S, over) => soft((y) => { const s = along(r.cut, y), o = y < joined ? over * smooth(r.should - U * 0.032, r.should + U * 0.014, y) : 0; return (S === 'L') === (v === 'front') ? widest(v, y, C[v] + s - o, cols(v)[1]) : widest(v, y, cols(v)[0], C[v] - s + o); }),
+    leg: (S) => soft((y) => ((S === 'L') === (v === 'front') ? widest(v, y, C[v], cols(v)[1]) : widest(v, y, cols(v)[0], C[v]))),
+    neck: (wide) => soft((y) => widest(v, y, C[v] - wide, C[v] + wide)),
+  });
+  const front = view('front'), back = view('back'), profile = soft((y) => { const e = row('left', y); return e.length ? [e[0][0], e[e.length - 1][1]] : [left, left + 1]; });
+  // edges in the coordinates of the left profile: [front, back]
+  const mirror = (v, a, b) => (v === 'left' ? [a, b] : [left + right - b, left + right - a]), VIEW = { L: 'left', R: 'right' }, lines = {};
+  for (const S of ['L', 'R']) {
+    const a = r.armLines[VIEW[S]], l = r.legLines[VIEW[S]];
+    lines[S] = { arm0: a.map(([y, p, q]) => [y, mirror(VIEW[S], p, q)[0]]), arm1: a.map(([y, p, q]) => [y, mirror(VIEW[S], p, q)[1]]), leg: l.map(([y, x]) => [y, VIEW[S] === 'left' ? x : left + right - x]) };
+  }
+  const armSide = (S) => (y) => { const a = along(lines[S].arm0, y), b = along(lines[S].arm1, y), m = (a + b) / 2, k = 1 - 0.5 * smooth(r.top - U * 0.01, r.should - U * 0.02, y); return [m + (a - m) * k, m + (b - m) * k]; };
+  const arm0 = r.top - U * 0.03, arm1 = r.hand + U * 0.014, edge = U * 0.0087;
+  // where the boots and the gloves of this sheet begin
+  const found = { gloves: border(r, full, 'arm', 0.525, 0.615), boots: border(r, full, 'leg', 0.1, 0.345) }, cut = {};
+  for (const k of ['gloves', 'boots']) { const want = cuts && cuts[k]; cut[k] = want != null ? want : ty(found[k].power > 18 ? found[k].y : r.by(k === 'gloves' ? 0.59 : 0.22)); }
+  return {
+    name, r, full, whole, H, rig, py, ty, cut, found, front, back, profile, armSide, scale, hem: ty(r.crotch) + 0.005, topY: V.front.y0, top: ty(V.front.y0),
+    legSide: (S) => (y) => { const p = profile(y); return [Math.max(p[0], along(lines[S].leg, y)), p[1]]; },
+    hidden: (S, x, y) => { if (y < arm0 || y > arm1) return false; const e = armSide(S)(y); return x > e[0] - edge && x < e[1] + edge; },
+    armTop: (S) => { for (let y = Math.max(r.neck + U * 0.006, r.should - U * 0.05); y < r.should + U * 0.06; y += 2) { const a = front.arm(S, U * 0.019)(y), b = back.arm(S, U * 0.019)(y); if (Math.min(a[1] - a[0], b[1] - b[0]) > U * 0.0116) return y; } return r.should + U * 0.02; },
+  };
+}
+
+/** Skeleton of the body, from what was read in its sheet. Units: 1 = height of the figure; z goes to the front. */
+function skeletonOf(g) {
+  const { r, H } = g, x = (v) => v / H, mid = (S, y) => { const e = g.armSide(S)(y); return x(r.axis.left - (e[0] + e[1]) / 2); }, z = (y) => (mid('L', y) + mid('R', y)) / 2;
+  const hip = g.ty(r.crotch) * 1.19, ankle = 0.062 * r.u, knee = lerp(ankle, hip, 0.512), legX = (t) => { const e = g.front.leg('L')(g.py(t)); return x((e[0] + e[1]) / 2 - r.front); };
+  const legZ = (t) => { const e = g.legSide('L')(g.py(t)); return clamp(x(r.axis.left - (e[0] + e[1]) / 2), -0.035, 0.02); };
+  const neck = g.ty(r.neck) - 0.005 * r.u, seam = r.cut.map(([y, d]) => [g.ty(y), x(d)]).sort((a, b) => a[0] - b[0]);
+  return {
+    height: H, seamUp: seam, armpit: g.ty(r.pit) + 0.02 * r.u, unit: r.u,
+    joints: { hips: [0, hip, 0], neck: [0, neck, -0.008], shoulder: [x(r.centre(r.top)) - 0.002, g.ty(r.top), z(r.top)], elbow: [x(r.centre(r.elbow)), g.ty(r.elbow), z(r.elbow)], wrist: [x(r.centre(r.wrist)), g.ty(r.wrist), z(r.wrist)],
+      hip: [Math.max(0.03, legX(knee) * 0.74), hip, 0], knee: [legX(knee), knee, legZ(knee)], ankle: [legX(ankle + 0.03), ankle, legZ(ankle + 0.02)] },
+    foot: (() => { const e = T.runs(g.full, Math.round(r.base - r.U * 0.008), r.V.left.x0, r.V.left.x1), b = e[e.length - 1] || [r.axis.left - r.U * 0.1, r.axis.left + r.U * 0.05], toe = x(r.axis.left - b[0]), heel = x(r.axis.left - b[1]); return { heel: heel * 0.8, ball: lerp(heel, toe, 0.7) }; })(),
+    hand: [x(r.centre(r.wrist)), g.ty(r.wrist) - 0.040 * r.u, z(lerp(r.wrist, r.hand, 0.6))],
+  };
+}
+
+// ---------- objects that are not clothes ----------
+
+/** One object of a picture on green. spec: { image, index: which one, from left to right } */
+function objectOf(spec, name) {
+  if (!spec || !spec.image || !spec.image.data) throw new Error('Item "' + name + '" needs an image on a flat green background');
+  const r = reader.readLoose(spec.image, 'items'), img = T.cutout(spec.image), figs = r.figures;
+  if (r.problems.some((p) => p.code === 'background')) need(r, 'picture of the item "' + name + '"');
+  const f = spec.index == null ? figs.slice().sort((a, b) => b.area - a.area)[0] : figs[spec.index];
+  if (!f) throw new Error('Item "' + name + '": the picture has ' + figs.length + ' object(s) on green' + (spec.index == null ? '' : ', there is no number ' + spec.index));
+  return { full: T.unline(img, odd((f.y1 - f.y0) * 0.007)), box: [f.x0, f.y0, f.x1 + 1, f.y1 + 1] };
+}
+const scaled = (o, pixels) => { const img = T.shrink(o.full, pixels / (o.box[3] - o.box[1])); img.scale = img.width / o.full.width; return img; };
+
+/** Solid cut from a picture: its thickness follows the width of each row. place(a, t, d): a = across (pixels), t = along (0 to 1), d = depth */
+function carve(o, pixels, thick, place) {
+  const b = o.box, img = scaled(o, pixels * 2), rows = Math.max(24, Math.ceil(pixels * 1.3)), half = [], mid = (b[0] + b[2]) / 2;
+  for (let r = 0; r <= rows; r++) { const q = T.runs(o.full, Math.round(lerp(b[1] + 2, b[3] - 3, r / rows)), b[0], b[2]); half.push(q.length ? Math.max(...q.map((e) => Math.max(mid - e[0], e[1] - mid))) : 1); }
+  return T.plate({ img, box: b, rows, columns: 40, thick: true, place: (u, t, side) => { const a = (u * (b[2] - b[0])) / 2, w = half[Math.round(t * rows)]; return place(a, t, side * thick(t) * Math.sqrt(Math.max(0, 1 - (a / (w + 1)) ** 2))); } });
+}
+
+/** Weapon drawn upright, point up. The hand closes around `grip` (0 = point, 1 = end); without it, just below the guard. */
+function weaponOf(spec, name, rig) {
+  const o = objectOf(spec, name), b = o.box, tall = b[3] - b[1], J = rig.hand, length = spec.length || 0.57;
+  let guard = 0.78, wide = 0;
+  for (let t = 0.5; t < 0.95; t += 0.004) { const q = T.runs(o.full, Math.round(lerp(b[1], b[3], t)), b[0], b[2]), w = q.length ? q[q.length - 1][1] - q[0][0] : 0; if (w > wide) { wide = w; guard = t; } }
+  const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - guard) * length];
+  const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || 1), (a, t, d) => [at[0] + d, at[1] + a * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'hand.R'), group: GROUP.weapon, bone: 'hand.R', hangs: true }));
+  return { kind: 'weapon', build, tip, heel, length };
+}
+
+/** Object that hangs from the belt at the left side: a scabbard, a quiver, a bag. */
+function hipOf(spec, name, rig) {
+  const o = objectOf(spec, name), b = o.box, length = spec.length || 0.43, s = length / (b[3] - b[1]), u = rig.unit, top = [0.112, rig.joints.hips[1] + 0.035 * u, 0.032], dir = [0.22, -0.82, -0.46], l = Math.hypot(...dir), ax = dir.map((v) => v / l);
+  const w = [0, ax[2], -ax[1]].map((v) => v / Math.hypot(ax[1], ax[2])), n = [w[1] * ax[2] - w[2] * ax[1], w[2] * ax[0] - w[0] * ax[2], w[0] * ax[1] - w[1] * ax[0]];
+  const build = (pixels) => carve(o, pixels * length, () => 0.014, (a, t, d) => [0, 1, 2].map((i) => top[i] + ax[i] * t * length + w[i] * a * s + n[i] * d)).map((mesh) => ({ mesh: T.attach(rig, mesh, 'hips'), group: GROUP.hip, bone: 'hips', hangs: true }));
+  return { kind: 'hip', build, from: top, to: top.map((v, i) => v + ax[i] * length) };
+}
+
+/** Cape: cloth that lies on the shoulders and hangs behind. spec: { image, length, side: 'both' or 'left' } */
+function capeOf(spec, name, rig) {
+  const o = objectOf(spec, name), half = spec.side === 'left', N = 30, R = 64, J = rig.joints, k0 = rig.unit, sx = J.shoulder[0] / 0.116, S = J.shoulder[1];
+  const fold = half ? 0.14 : 0.07, length = spec.length || (half ? 0.47 : 0.72) * k0, x0 = (half ? -0.012 : -0.15) * sx, x1 = (half ? 0.152 : 0.15) * sx;
+  const top = (x) => S + 0.056 * k0 - Math.max(0, Math.abs(x) - 0.045 * sx) * 0.5, back = (x) => -0.091 * k0 + Math.abs(x) * 0.14;
+  const rest = (u, t) => {
+    const x = lerp(x0, x1, (u + 1) / 2);
+    if (t < fold) { const a = (t / fold) * Math.PI, zf = half ? 0.042 * k0 : -0.018, zb = back(x) - 0.006, zc = (zf + zb) / 2, r = (zf - zb) / 2; return [x, top(x) - 0.03 + Math.sin(a) * 0.058 * k0, zc + Math.cos(a) * r]; }
+    const d = (t - fold) / (1 - fold);
+    return [x * (1 + d * (half ? 0.16 : 0.3)) + (half ? 0.012 * d : 0), top(x) - 0.03 - d * length, back(x) - 0.006 - 0.014 * Math.sin((Math.min(1, d * 3) * Math.PI) / 2) - 0.045 * d + 0.01 * d * Math.cos(u * (half ? 7 : 13))];
+  };
+  const build = (pixels, outfit) => {
+    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: o.box, rows: R, columns: N, place: rest })[0], 'chest'), B = T.B, inv = (M) => T.transpose(M);
+    const pts = (bones, pose) => {
+      const c = pose.cape || [0, 0, 0], out = new Float32Array(mesh.pos.length), chest = bones[B.chest], hips = bones[B.hips], root = hips.M, limbs = [];
+      const inRoot = (p) => T.apply(inv(root), T.sub(p, hips.at)), yawOf = (() => { const m = T.mul(inv(root), chest.M); return (Math.atan2(m[2], m[8]) * 180) / Math.PI; })();
+      for (const D of ['L', 'R']) { const q = ['thigh.', 'shin.', 'foot.'].map((b) => inRoot(bones[B[b + D]].at)); limbs.push([q[0], q[1], 0.072, 1.5], [q[1], q[2], 0.058, 1.5]); }
+      for (const h of outfit.hip || []) limbs.push([T.sub(h.from, J.hips), T.sub(h.to, J.hips), 0.03, 3.5]);
+      const onChest = (y) => inRoot(T.add(T.apply(chest.M, [0, y, -0.015]), chest.T)), torso = [onChest(J.hips[1]), onChest(S - 0.03 * k0)];
+      const floor = Math.min(...['L', 'R'].flatMap((D) => [bones[B['foot.' + D]].at[1] - J.ankle[1] + 0.006, bones[B['shin.' + D]].at[1] - 0.05]));
+      for (let r = 0; r <= R; r++) for (let j = 0; j <= N; j++) {
+        const i = (r * (N + 1) + j) * 3, p = [mesh.pos[i], mesh.pos[i + 1], mesh.pos[i + 2]], t = r / R;
+        let q = T.add(T.apply(chest.M, p), chest.T);
+        if (t > fold) {
+          const d = (t - fold) / (1 - fold), a = rest((j / N) * 2 - 1, fold), A = T.add(T.apply(chest.M, a), chest.T), turn = T.mul(root, T.mul(T.rotY(yawOf), T.mul(T.rotX(c[0] * (0.35 + 0.65 * d)), T.rotZ(c[1] * d))));
+          const wave = c[2] * 0.02 * d * Math.sin(d * 5 - (c[3] || 0) * 2 * Math.PI + (j / N) * 2), free = T.add(A, T.apply(turn, T.add(T.sub(p, a), [0, 0, wave]))), k = smooth(0, 0.35, d);
+          q = q.map((v, e) => lerp(v, free[e], k));
+          // the cloth stays behind the legs and the back
+          const l = inRoot(q);
+          for (const [s, e, w, wide] of limbs) {
+            const vy = e[1] - s[1], vz = e[2] - s[2];
+            if (Math.abs(vz) > Math.abs(vy)) { // a limb that is almost horizontal: the cloth lies on it
+              const u = (l[2] - s[2]) / vz, near = Math.abs(l[0] - lerp(s[0], e[0], clamp(u, 0, 1))) / (w * wide);
+              if (near < 1 && u > -0.1 && u < 1.25) { const y = lerp(s[1], e[1], u) + w * Math.sqrt(1 - near * near); if (l[1] < y && y - l[1] < 0.5) { l[2] -= (y - l[1]) * 0.35; l[1] = y; } }
+              continue;
+            }
+            const u = clamp((l[1] - s[1]) / (vy || 1), -0.1, 1.15), cx = lerp(s[0], e[0], u), cz = lerp(s[2], e[2], u), near = Math.abs(l[0] - cx) / (w * wide);
+            if (near < 1 && l[1] < s[1] + 0.05 && l[1] > e[1] - 0.06) l[2] = Math.min(l[2], cz - w * Math.sqrt(1 - near * near));
+          }
+          { const u = clamp((l[1] - torso[0][1]) / (torso[1][1] - torso[0][1] || 1), 0, 1), cz = lerp(torso[0][2], torso[1][2], u), cx = lerp(torso[0][0], torso[1][0], u), near = Math.abs(l[0] - cx) / (0.15 * sx); if (near < 1 && l[1] > torso[0][1] - 0.02) l[2] = Math.min(l[2], cz - 0.085 * k0 * Math.sqrt(1 - near * near)); }
+          q = T.add(T.apply(root, l), hips.at);
+          // what is longer than the distance to the ground lies on it
+          if (Math.abs(pose.pitch || 0) < 50 && q[1] < floor + 0.01) { q[2] -= (floor + 0.01 - q[1]) * 0.9; q[1] = floor + 0.01 + 0.006 * Math.sin(j); }
+        }
+        out[i] = q[0]; out[i + 1] = q[1]; out[i + 2] = q[2];
+      }
+      return out;
+    };
+    // seen from behind nothing of the legs passes through the cloth
+    mesh.near = new Float32Array((R + 1) * (N + 1)).map((_, i) => smooth(fold * 1.2, 0.35, Math.floor(i / (N + 1)) / R));
+    return [{ mesh, group: GROUP.cape, bone: 'chest', hangs: true, pts, bias: (yaw) => -0.07 * Math.cos((yaw * Math.PI) / 180) }];
+  };
+  return { kind: 'cape', build };
+}
+
+/**
+ * Ponytail or braid: hair that hangs from a tie. It is drawn hanging from the top, and from every direction it looks like the drawing.
+ * spec: { image, length, at: [side, up, back] - place of the tie in the head: side -1 to 1, up 0 (neck) to 1 (top), back 0 to 1, lift: degrees at which it leaves the head }
+ */
+function hairOf(spec, name, rig) {
+  const o = objectOf(spec, name), b = o.box, length = spec.length || 0.4, s = length / (b[3] - b[1]), at = spec.at || [0, 0.7, 0.9], lift = spec.lift == null ? 80 : spec.lift, J = rig.joints.neck, tall = 1 - J[1], top = [at[0] * tall * 0.42, J[1] + at[1] * tall, J[2] - at[2] * tall * 0.4];
+  const build = (pixels) => {
+    const R = Math.max(24, Math.ceil(pixels * length * 1.8)), N = Math.max(12, Math.ceil(pixels * (b[2] - b[0]) * s * 1.8));
+    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: b, rows: R, columns: N, place: (u, t) => [(u * (b[2] - b[0]) * s) / 2, top[1] - t * length, top[2]] })[0], 'head');
+    const pts = (bones, pose, M) => {
+      const c = pose.cape || [4, 0, 0, 0], head = bones[T.B.head], out = new Float32Array(mesh.pos.length), eye = [M[6], M[7], M[8]], back = (() => { const v = T.apply(head.M, [0, 0, -1]), l = Math.hypot(v[0], v[2]); return l > 0.2 ? [v[0] / l, 0, v[2] / l] : [0, 0, -1]; })(), side = [-back[2], 0, back[0]];
+      let P = T.add(T.apply(head.M, top), head.T);
+      for (let r = 0; r <= R; r++) {
+        const t = r / R, free = smooth(0, 0.4, t), up = (lerp(lift, 7 + c[0] * 1.05, free) * Math.PI) / 180 + c[2] * 0.09 * t * Math.sin(t * 5 - (c[3] || 0) * 2 * Math.PI), sway = ((c[1] * 1.3) * free * Math.PI) / 180;
+        const dir = [0, 1, 2].map((i) => back[i] * Math.sin(up) + side[i] * Math.sin(sway) + (i === 1 ? -Math.cos(up) * Math.cos(sway) : 0)), w = [dir[1] * eye[2] - dir[2] * eye[1], dir[2] * eye[0] - dir[0] * eye[2], dir[0] * eye[1] - dir[1] * eye[0]], l = Math.hypot(...w) || 1;
+        if (r) { P = P.map((v, i) => v + (dir[i] * length) / R); if (P[1] < 0.02) { P = [P[0] + (back[0] * (0.02 - P[1])), 0.02, P[2] + back[2] * (0.02 - P[1])]; } }
+        for (let j = 0; j <= N; j++) { const a = (((j / N) * 2 - 1) * (b[2] - b[0]) * s) / 2, k = (r * (N + 1) + j) * 3; for (let i = 0; i < 3; i++) out[k + i] = P[i] - (w[i] / l) * a; }
+      }
+      return out;
+    };
+    return [{ mesh, group: GROUP.hair, bone: 'head', hangs: true, pts }];
+  };
+  return { kind: 'hair', build };
+}
+
+// ---------- the figure ----------
+
+/**
+ * Read the sheets of a character.
+ * spec: { body: image, sets: { name: image or { image, diagonal, cuts: { gloves, boots } } }, diagonal: image, items: { name: { kind, image, index, ... } }, height: 176 }
+ * body and sets are turnaround sheets with the same pose; diagonal is the sheet with the four views at 45 degrees (for a better face).
+ */
+function create(spec) {
+  if (!spec || !spec.body) throw new Error('figure.create needs { body: image of the turnaround sheet }');
+  const HEIGHT = spec.height == null ? 128 : spec.height;
+  if (!(HEIGHT >= 24 && HEIGHT <= 512)) throw new Error('height must be from 24 to 512 pixels, got ' + HEIGHT);
+  const entry = (v) => (v && v.data ? { image: v } : v), sheets = {}, notes = {};
+  const load = (name, e, body) => { if (!e || !e.image || !e.image.data) throw new Error('The sheet "' + name + '" has no image'); const r = need(reader.read(e.image, { views: e.views || spec.views || ['front', 'left', 'back', 'right'] }), 'sheet "' + name + '"'); notes[name] = r.problems; return Object.assign(guides(r, name, body, e.cuts), { diagonal: e.diagonal || null }); };
+  const main = entry(spec.body), base = (sheets.body = load('body', Object.assign({ diagonal: spec.diagonal }, main)));
+  const rig = skeletonOf(base), u = rig.unit, neck = base.ty(base.r.neck);
+  for (const [name, e] of Object.entries(spec.sets || {})) { if (name === 'body') throw new Error('"body" is the name of the sheet without equipment'); sheets[name] = load(name, entry(e), base); }
+  const items = {};
+  for (const [name, e] of Object.entries(spec.items || {})) items[name] = pick({ weapon: weaponOf, hip: hipOf, cape: capeOf, hair: hairOf }, e && e.kind, 'kind of item')(e, name, rig);
+
+  // colour of the skin, to leave the neck out of a collar
+  const skin = (() => { const g = base, s = [0, 0, 0, 0]; for (let y = base.r.neck - 3; y <= base.r.neck + 3; y++) for (const q of T.runs(g.full, y, g.r.V.front.x0, g.r.V.front.x1)) for (let x = Math.round(lerp(q[0], q[1], 0.3)); x <= lerp(q[0], q[1], 0.7); x++) { const i = (Math.round(y) * g.full.width + x) * 4; for (let e = 0; e < 3; e++) s[e] += g.full.data[i + e]; s[3]++; } return s.slice(0, 3).map((v) => v / (s[3] || 1)); })();
+  const tone = (r, g, b) => { const l = r + g + b || 1; return [r / l, g / l]; }, st = tone(...skin), isSkin = (r, g, b) => { const t = tone(r, g, b); return r + g + b > (skin[0] + skin[1] + skin[2]) * 0.42 && Math.hypot(t[0] - st[0], t[1] - st[1]) < 0.045; };
+
+  const pictures = new Map(), small = (g) => { let img = pictures.get(g); if (!img) { img = T.shrink(g.full, (HEIGHT * 2.2) / g.H); img.scale = img.width / g.full.width; pictures.set(g, img); } return img; };
+  const diagonals = (g) => {
+    if (!g.diagonal) return null;
+    if (g.turned) return g.turned;
+    const figs = need(reader.readLoose(g.diagonal, 'diagonal'), 'diagonal sheet of "' + g.name + '"').figures, raw = T.cutout(g.diagonal);
+    const flat = reader.arrange(raw, figs, g.r.V.front.y1 - g.r.V.front.y0 + 1), full = T.unline(flat.image, odd(g.r.U * 0.0065)), img = T.shrink(full, (HEIGHT * 2.2) / g.H), move = flat.base - g.r.base;
+    img.scale = img.width / full.width;
+    return (g.turned = [[45, 0], [135, 2], [225, 3], [315, 1]].map(([yaw, i]) => ({ img, yaw, full, flat: flat.image, box: flat.figures[i], row: (y) => y + move, edges: (y) => { let best = null; for (const q of T.runs(full, Math.round(y), flat.figures[i].x0 - 2, flat.figures[i].x1 + 2)) if (!best || q[1] - q[0] > best[1] - best[0]) best = q; return best || [flat.figures[i].x0, flat.figures[i].x0 + 1]; } })));
+  };
+  for (const g of Object.values(sheets)) diagonals(g); // a wrong diagonal sheet is refused now, not at the first picture
+  /**
+   * The head is not a volume: in each direction it is the drawing itself, made small once and copied to every frame, so that a face never changes
+   * while the figure moves. Without a drawing for a direction (no diagonal sheet), the volume takes its place.
+   */
+  const faces = (g) => {
+    if (g.faces) return g.faces;
+    const r = g.r, NECK = rig.joints.neck, cutY = Math.round(g.py(neck + 0.001 * u)), side = (v) => (g.py(neck), NECK[2] * g.H * (v === 'left' ? -1 : 1));
+    const list = [[0, 'front', r.front], [90, 'right', r.axis.right + side('right')], [180, 'back', r.back], [270, 'left', r.axis.left + side('left')]].map(([yaw, v, x]) => ({ yaw, img: g.whole, box: r.V[v], x, y: g.py(NECK[1]), cut: cutY, hang: r.hang[v] }));
+    for (const D of diagonals(g) || []) { const y = D.row(g.py(NECK[1])), e = D.edges(y); list.push({ yaw: D.yaw, img: D.full, box: D.box, x: (e[0] + e[1]) / 2, y, cut: Math.round(D.row(cutY)), hang: reader.hanging(D.flat, { box: D.box, x: (e[0] + e[1]) / 2, cut: Math.round(D.row(cutY)), throat: D.yaw === 45 || D.yaw === 315 }, r.U, r.skin, r.clothes) }); }
+    for (const f of list) {
+      // what is above the neck and hangs together with the head; a shoulder plate beside it stays with the armour
+      const W = f.img.width, x0 = Math.max(0, f.box.x0 - 2), x1 = Math.min(W - 1, f.box.x1 + 2), y0 = Math.max(0, f.box.y0 - 2), w = x1 - x0 + 1, h = f.cut - y0 + 1, mask = new Uint8Array(w * h), d = f.img.data, stack = [], solid = (x, y) => d[((y + y0) * W + x + x0) * 4 + 3] >= 128;
+      const add = (x, y) => { if (x >= 0 && y >= 0 && x < w && y < h && !mask[y * w + x] && solid(x, y)) { mask[y * w + x] = 1; stack.push(y * w + x); } };
+      for (let y = Math.round(h * 0.45); y < h - 3; y++) add(Math.round(f.x) - x0, y);
+      while (stack.length) { const q = stack.pop(), x = q % w, y = (q - x) / w; add(x - 1, y); add(x + 1, y); add(x, y - 1); add(x, y + 1); }
+      let a = w, b = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { if (x < a) a = x; if (x > b) b = x; }
+      f.region = [a + x0, y0, b + x0, f.hang ? f.hang.bottom : f.cut]; f.inside = (x, y) => (y > f.cut ? !!f.hang && f.hang.has(x, y) : x >= x0 && x <= x1 && y >= y0 && mask[(y - y0) * w + x - x0] === 1);
+      f.small = new Map();
+    }
+    return (g.faces = list);
+  };
+  const TILT = 12, UPRIGHT = 13; // the head leans in steps, so that it is not drawn anew in every frame; in a walk or a run it stays upright
+  const faceOf = (g) => {
+    const list = faces(g), deep = ((list[1].region[2] - list[1].region[0]) / g.H) * 0.36, scale = HEIGHT / g.H, J = rig.joints.neck;
+    return (bones, view, yaw) => {
+      const b = bones[T.B.head], M = view.M, e = T.apply(M, T.add(T.apply(b.M, J), b.T)), up = T.apply(M, T.apply(b.M, [0, 1, 0])), to = T.apply(T.transpose(b.M), [M[6], M[7], M[8]]), seen = (-Math.atan2(to[0], to[2]) * 180) / Math.PI, off = (f) => Math.abs(((((seen - f.yaw) % 360) + 540) % 360) - 180);
+      let f = list[0]; for (const o of list) if (off(o) < off(f)) f = o;
+      if (off(f) > 26) return null;
+      const lean = (Math.atan2(up[0], up[1]) * 180) / Math.PI, angle = Math.abs(lean) < UPRIGHT ? 0 : Math.round(lean / TILT) * TILT;
+      let im = f.small.get(angle); if (!im) f.small.set(angle, (im = T.miniature(f.img, f.region, { scale, angle, pivot: [f.x, f.y], inside: f.inside })));
+      const half = ((f.region[2] - f.region[0]) * scale) / 2, mid = im.pivot[0] + ((f.region[0] + f.region[2]) / 2 - f.x) * scale * Math.cos((angle * Math.PI) / 180);
+      return { x: Math.round(view.x + e[0] * view.scale) - im.pivot[0], y: Math.round(view.y - (e[1] - deep * M[7] * 0.8) * view.scale) - im.pivot[1], // from above, the chin hides a part of the neck
+        width: im.width, height: im.height, data: im.data, depth: (i, j) => e[2] + (M[7] * (im.pivot[1] - j)) / HEIGHT + deep * Math.sqrt(Math.max(0, 1 - ((i - mid) / half) ** 2)) };
+    };
+  };
+  const columns = Math.max(36, Math.ceil(HEIGHT * 0.6)), make = (g, kind, s) => {
+    const S = kind.slice(-1), U = g.r.U, arm = kind[0] === 'a', leg = kind[0] === 'l', over = U * (arm ? 0.019 : 0.013);
+    const shape = arm ? { front: g.front.arm(S, over), back: g.back.arm(S, over), side: g.armSide(S), round: 2.3, sides: { [S]: 1 } }
+      : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden }
+      : kind === 'head' ? { front: g.front.neck(s.wide || g.H), back: g.back.neck(s.wide || g.H), side: g.profile, round: 2.2, sides: { L: 1, R: 1 } }
+      : { front: g.front.torso(over), back: g.back.torso(over), side: g.profile, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden };
+    const o = Object.assign({ rig: g.rig, img: small(g), columns }, shape, s), px = (v) => v * g.H;
+    o.from = s.fromY != null ? s.fromY : g.py(s.from); o.to = s.toY != null ? s.toY : g.py(s.to); o.capFrom = s.capFrom ? px(s.capFrom) : 0; o.capTo = s.capTo ? px(s.capTo) : 0;
+    o.rows = Math.max(2, Math.ceil((Math.abs(o.from - o.to) / g.H) * HEIGHT * 1.9));
+    return { mesh: T.attach(rig, T.tube(o), kind), group: GROUP[kind], bone: BONE[kind] };
+  };
+  const LR = ['L', 'R'], bare = (g) => g === base, built = new Map(), once = (key, fn) => { let v = built.get(key); if (!v) built.set(key, (v = fn())); return v; };
+  // the glove and the boot of each set begin at another height: sleeves and trousers end there, and the body shows where there is a gap
+  const wrist = base.ty(base.r.wrist) + 0.055 * u, low = 0.095 * u;
+  const parts = {
+    head: (g) => [make(g, 'head', { from: neck - 0.017 * u, to: neck + 0.022 * u, diagonal: diagonals(g) }), Object.assign(make(g, 'head', { from: neck - 0.017 * u, toY: g.topY + 1, capTo: 0.004, clampY: [g.topY + 1, 1e6], diagonal: diagonals(g) }), { stamp: faceOf(g) })],
+    chest: (g, end) => {
+      const out = [make(g, 'torso', { from: g.hem, to: neck - 0.011 * u, capTo: 0.006 })], sleeve = bare(g) ? end : Math.max(g.cut.gloves, end);
+      if (!bare(g)) out.push(Object.assign(make(g, 'head', { wide: g.r.U * 0.06, from: neck - 0.02 * u, to: neck + 0.01 * u, grow: 0.06, drop: isSkin }), { bone: 'chest' }));
+      for (const S of LR) out.push(make(g, 'arm.' + S, { from: sleeve - 0.006, toY: g.armTop(S), capTo: 0.0094 }));
+      if (!bare(g) && end < g.cut.gloves - 0.004) for (const S of LR) out.push(make(base, 'arm.' + S, { from: end - 0.006, to: g.cut.gloves }));
+      return out;
+    },
+    gloves: (g, end) => LR.map((S) => make(g, 'arm.' + S, { fromY: g.r.hand + 1, to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 })),
+    legs: (g, end) => {
+      const stop = bare(g) ? end : Math.max(g.cut.boots, end), line = g.py(g.cut.boots + 0.006), out = LR.map((S) => make(g, 'leg.' + S, { from: Math.min(stop, end) - 0.025, to: rig.joints.hip[1], clampY: bare(g) ? null : [g.py(g.hem - 0.013), 1e6], grow: -0.02, paintY: bare(g) ? null : (y) => Math.min(y, line) }));
+      return out;
+    },
+    boots: (g, end) => LR.map((S) => make(g, 'leg.' + S, { fromY: g.r.base + 1, to: end, grow: bare(g) ? 0 : 0.03 })),
+  };
+  const sheetOf = (name) => pick(sheets, name, 'set');
+  /** Parts of an outfit, by slot: { head, chest, gloves, legs, boots: name of a set, items: [names] }. What is missing is the body. */
+  const dress = (o) => {
+    const unknown = Object.keys(o || {}).filter((k) => !SLOTS.includes(k) && k !== 'items' && k !== 'set');
+    if (unknown.length) throw new Error('Unknown slot: ' + unknown.join(', ') + ' (have set, ' + SLOTS.join(', ') + ', items)');
+    const want = Object.fromEntries(SLOTS.map((k) => [k, (o && (o[k] || o.set)) || 'body'])), out = {};
+    const chest = sheetOf(want.chest), gloves = sheetOf(want.gloves), legs = sheetOf(want.legs), boots = sheetOf(want.boots);
+    const glove = bare(gloves) ? (bare(chest) ? wrist : chest.cut.gloves) : gloves.cut.gloves, boot = bare(boots) ? (bare(legs) ? low * 2.2 : legs.cut.boots) : boots.cut.boots;
+    const ends = { chest: glove, gloves: glove, legs: boot, boots: boot };
+    for (const k of SLOTS) out[k] = once(k + ':' + want[k] + ':' + (ends[k] || 0).toFixed(4), () => parts[k](sheetOf(want[k]), ends[k]));
+    const used = ((o && o.items) || []).map((n) => [n, pick(items, n, 'item')]), hip = used.filter((e) => e[1].kind === 'hip').map((e) => e[1]);
+    for (const [n, e] of used) out['item:' + n] = once('item:' + n + ':' + hip.length, () => e.build(HEIGHT, { hip }));
+    const w = used.find((e) => e[1].kind === 'weapon');
+    return { slots: out, parts: Object.values(out).flat(), weapon: w ? w[1] : null };
+  };
+
+  // room for the longest weapon in any direction; the sheets are cut to what is really used
+  const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = Math.ceil(HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.27 + 0.8 * reach)), GROUND = Math.round(HEIGHT * ABOVE);
+  const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
+  // the body without equipment says how high the ground is, so that a figure and its separate layers always lie in the same place
+  const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
+  const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch) });
+  const look = (o) => Object.assign({ colors: 64, line: [22, 17, 20] }, o && o.style);
+  /** The colours of a figure. A third of them is for the head: a face is small, and alone it would lose its colours to the clothes. */
+  const paletteOf = (d, pitch, style) => {
+    const all = [0, 45, 90, 180, 270].map((y) => { const fr = shoot(d, motions.STAND, y, pitch); return [T.finish(fr, { line: null }), fr.exact]; }), n = style.colors - 1, part = (want) => all.map(([im, exact]) => { const data = im.data.slice(); for (let q = 0; q < SIZE * SIZE; q++) if (!!(exact && exact[q]) !== want) data[q * 4 + 3] = 0; return { width: SIZE, height: SIZE, data }; });
+    const head = T.palette(part(true), Math.round(n * 0.34));
+    return head.concat(T.palette(part(false), n - head.length), style.line ? [style.line] : []);
+  };
+  const canvasOf = (img) => { const c = new Canvas(img.width, img.height, { mode: 'pixel' }); c.data.set(img.data); return c; };
+  const table = Object.assign({}, motions.MOTIONS, spec.motions), moves = {}, move = (n) => moves[n] || (moves[n] = motions.motion(pick(table, n, 'animation'), n));
+
+  /** One picture: { outfit, animation, time: 0 to 1, direction, view } */
+  const still = (o) => {
+    const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), d = dress(s.outfit), a = move(s.animation), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'), pitch = camera(s.view), style = look(s);
+    const pose = s.pose ? Object.assign({}, motions.STAND, s.pose) : a.at(s.time, yaw);
+    return canvasOf(T.limit(T.finish(shoot(d, pose, yaw, pitch), style), paletteOf(d, pitch, style)));
+  };
+
+  /** Effects at a time of the movement, on a picture of the same size; what the figure covers is already left out. */
+  const effectsOf = (d, a, t, yaw, pitch, colors, fr) => {
+    const P = a.effects, out = new Canvas(SIZE, SIZE, { mode: 'pixel' });
+    if (!P) return out;
+    const place = (v) => T.place(d.parts, { rig, pose: a.at(v, yaw), yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }), w = d.weapon, mid = (k) => w.heel.map((v, e) => lerp(v, w.tip[e], k)), S = HEIGHT;
+    const ahead = (z) => (x, y, depth) => { const o = y * SIZE + x; return fr.group[o] < 0 || fr.depth[o] < (z == null ? depth : z) + 0.02; };
+    const put = (im, x, y, keep) => { x = Math.round(x - im.width / 2); y = Math.round(y - im.height / 2); for (let j = 0; j < im.height; j++) for (let q = 0; q < im.width; q++) { const k = (j * im.width + q) * 4, X = x + q, Y = y + j; if (!im.data[k + 3] || X < 0 || Y < 0 || X >= SIZE || Y >= SIZE || (keep && !keep(X, Y))) continue; out.data.set(im.data.subarray(k, k + 4), (Y * SIZE + X) * 4); } };
+    // age of an effect that lasts some milliseconds: 0 to 1, or null
+    const age = (from, life) => { const v = ((t - from) * a.duration) / life; return v >= -1e-6 && v < 1 ? Math.max(0, v) : null; }, full = { width: SIZE, height: SIZE, colors: colors.blade, keep: ahead(null) }, N = 12;
+    if (w && P.trail) {
+      const [t0, t1] = P.trail, long = 125 / a.duration, from = Math.max(t0, t - long), to = Math.min(t, t1);
+      if (to - from > 0.01) { const path = []; for (let k = 0; k <= 18; k++) { const s = place(lerp(from, to, k / 18)); path.push([s.point('hand.R', w.heel), s.point('hand.R', w.tip)]); } put(fx.trail(path, full), SIZE / 2, SIZE / 2); }
+    }
+    if (w && P.pierce != null) { const v = age(P.pierce, 150); if (v != null) { const s = place(P.pierce + 0.02), p = s.point('hand.R', mid(-0.4)), q = s.point('hand.R', mid(1.45)); put(fx.pierce(p, q, v, Object.assign({ thick: S * 0.03 }, full)), SIZE / 2, SIZE / 2); } }
+    if (w && P.hit) { const h = P.hit, v = age(h.time, 330); if (v != null) { const p = place(h.time).point('hand.R', mid(h.at)), e = fx.impact({ size: Math.max(16, Math.round(S * h.size)), frames: N, colors: colors.hit, sparks: h.sparks, tilt: h.tilt, seed: 5 }); put(e.frames[Math.floor(v * N)], p[0], p[1]); } }
+    for (const [s0, D] of P.steps || []) {
+      const since = a.loop ? t - s0 - Math.floor(t - s0) : t - s0, v = (since * a.duration) / 330, size = Math.max(16, Math.round(S * 0.41));
+      if (v < 0 || v >= 1) continue;
+      const J = rig.joints.ankle, p = place(s0).point('foot.' + D, [J[0] * (D === 'L' ? 1 : -1), 0, J[2]]), M = T.camera(yaw, pitch), back = (P.speed || 1.1) * since * S; // the dust stays on the ground while the figure goes on
+      put(fx.dust({ size, frames: N, puffs: 6, seed: s0 * 10 + 3, colors: colors.ground }).frames[Math.floor(v * N)], p[0] - M[2] * back, p[1] + M[5] * back - size * 0.3, ahead(p[2] - 0.1));
+    }
+    if (P.fall != null) { const v = age(P.fall, 400); if (v != null) { const size = Math.round(S * 0.85), p = place(Math.min(1, P.fall + 0.05)).point('chest', [0, lerp(rig.joints.hips[1], rig.joints.neck[1], 0.45), 0]); put(fx.dust({ size, frames: N, puffs: 12, seed: 9, colors: colors.ground }).frames[Math.floor(v * N)], p[0], p[1] - size * 0.24, ahead(p[2] - 0.05)); } }
+    return out;
+  };
+
+  /** What a picture of the whole frame has: { x, y, w, h, data }, or null when it is empty. */
+  const trim = (im) => {
+    const d = im.data, W = im.width, f = im.box || [0, 0, W - 1, im.height - 1], b = [W, W, -1, -1];
+    for (let y = f[1]; y <= f[3]; y++) for (let x = f[0]; x <= f[2]; x++) if (d[(y * W + x) * 4 + 3]) { if (x < b[0]) b[0] = x; if (x > b[2]) b[2] = x; if (y < b[1]) b[1] = y; if (y > b[3]) b[3] = y; }
+    if (b[2] < 0) return null;
+    const w = b[2] - b[0] + 1, h = b[3] - b[1] + 1, out = { x: b[0], y: b[1], w, h, data: new Uint8ClampedArray(w * h * 4) };
+    for (let y = 0; y < h; y++) { const k = ((y + b[1]) * W + b[0]) * 4; out.data.set(d.subarray(k, k + w * 4), y * w * 4); }
+    return out;
+  };
+  /**
+   * Put the frames together. list: [{ file, animation, frames: [trimmed] }], one entry for each direction. All the files of an animation have the same
+   * cell, as small as its largest frame. A sheet wider than maxSize goes on in the next row: frame i of the direction number r is in the column
+   * i % columns and in the row r * lines + floor(i / columns).
+   */
+  const assemble = (list, p) => {
+    const files = {}, grid = {}, warnings = [], pad = p.s.padding;
+    for (const a of p.anims) {
+      const mine = list.filter((e) => e.animation === a.name), b = [SIZE, SIZE, -1, -1];
+      for (const e of mine) for (const c of e.frames) if (c) { b[0] = Math.min(b[0], c.x); b[1] = Math.min(b[1], c.y); b[2] = Math.max(b[2], c.x + c.w - 1); b[3] = Math.max(b[3], c.y + c.h - 1); }
+      if (b[0] <= 0 || b[1] <= 0 || b[2] >= SIZE - 1 || b[3] >= SIZE - 1) warnings.push('The animation "' + a.name + '" leaves the space of the picture and was cut: use smaller values for root, or a shorter weapon.');
+      const x0 = b[0] - pad, y0 = b[1] - pad, w = b[2] - b[0] + 1 + pad * 2, h = b[3] - b[1] + 1 + pad * 2, columns = Math.max(1, Math.min(a.count, Math.floor(p.s.maxSize / w))), rows = Math.ceil(a.count / columns);
+      grid[a.name] = { cell: [w, h], anchor: [SIZE / 2 - x0, GROUND - y0], columns, lines: rows };
+      for (const file of new Set(mine.map((e) => e.file))) {
+        const dirs = mine.filter((e) => e.file === file);
+        if (!dirs.some((e) => e.frames.some(Boolean))) continue;
+        const out = new Canvas(w * columns, h * rows * dirs.length, { mode: 'pixel' });
+        dirs.forEach((e, r) => e.frames.forEach((c, i) => { if (!c) return; const X = (i % columns) * w + c.x - x0, Y = (r * rows + Math.floor(i / columns)) * h + c.y - y0; for (let y = 0; y < c.h; y++) out.data.set(c.data.subarray(y * c.w * 4, (y + 1) * c.w * 4), ((Y + y) * out.width + X) * 4); }));
+        if (out.height > p.s.maxSize) warnings.push(file + ' is ' + out.width + 'x' + out.height + ', more than ' + p.s.maxSize + ' pixels: some devices cannot load it. Use a smaller height or fps, or fewer directions in each call.');
+        files[file] = out;
+      }
+    }
+    return { files, grid, warnings };
+  };
+  const plan = (o, more) => {
+    const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 8192 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
+    if (odd1.length) throw new Error('Unknown option: ' + odd1.join(', ') + ' (have ' + known.join(', ') + ')');
+    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = s.animations || Object.keys(table);
+    if (!(s.fps >= 4 && s.fps <= 60)) throw new Error('fps must be from 4 to 60, got ' + s.fps);
+    return { s, pitch, dirs, yaws: dirs.map((d) => pick(YAW, d, 'direction')), anims: names.map((n) => Object.assign({}, move(n), move(n).frames(s.fps))), colors: Object.assign({ blade: 'steel', hit: 'ember', ground: 'dust' }, s.colors), style: look(s) };
+  };
+  const manifest = (p, made, more) => Object.assign({ height: HEIGHT, view: typeof p.s.view === 'number' ? p.pitch : p.s.view, directions: p.dirs, animations: Object.fromEntries(p.anims.map((a) => [a.name, Object.assign({ frames: a.count, ms: a.ms, loop: a.loop }, made.grid[a.name])])) }, more);
+
+  /**
+   * Sprite sheets of an outfit. o: { outfit, name='figure', view: side, rpg, isometric or degrees, directions: 1, 2, 4, 8 or a list, animations: [names],
+   * fps=20: more frames for a second make the movement smoother and the sheets larger, effects=true, colors: { blade, hit, ground }, style: { colors=64, line },
+   * padding=1, maxSize=8192 } -> { files: { 'name_attack.png': Canvas, 'name_attack_fx.png': Canvas }, manifest, warnings }
+   */
+  const render = (o) => {
+    const p = plan(o, ['outfit', 'effects', 'colors']), d = dress(p.s.outfit), name = p.s.name || 'figure', pal = paletteOf(d, p.pitch, p.style), list = [];
+    for (const a of p.anims) p.yaws.forEach((yaw) => {
+      const body = { file: name + '_' + a.name + '.png', animation: a.name, frames: [] }, extra = { file: name + '_' + a.name + '_fx.png', animation: a.name, frames: [] }, fx1 = p.s.effects && a.effects;
+      list.push(body); if (fx1) list.push(extra);
+      for (const t of a.times) { const fr = shoot(d, a.at(t, yaw), yaw, p.pitch); body.frames.push(trim(T.limit(T.finish(fr, p.style), pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
+    });
+    const made = assemble(list, p), info = manifest(p, made, { name, outfit: p.s.outfit || {} });
+    for (const a of p.anims) { info.animations[a.name].file = name + '_' + a.name + '.png'; if (made.files[name + '_' + a.name + '_fx.png']) info.animations[a.name].effects = name + '_' + a.name + '_fx.png'; }
+    return { files: made.files, manifest: info, warnings: made.warnings };
+  };
+
+  /**
+   * Layers, to change the equipment while the game runs. Each slot of each set and each item has its own sheets, all with the same cell and
+   * anchor: the game chooses one layer for each slot and draws them in the order of the manifest.
+   * o: { sets: [names], items: [names], name, view, directions, animations, fps, style, padding, maxSize } -> { files, manifest: { layers, order }, warnings }
+   */
+  const layers = (o) => {
+    const p = plan(o, ['sets', 'items']), name = p.s.name ? p.s.name + '_' : '', names = ['body'].concat((p.s.sets || Object.keys(sheets)).filter((n) => n !== 'body')), things = p.s.items || Object.keys(items), list = [], info = {};
+    names.forEach(sheetOf); things.forEach((n) => pick(items, n, 'item'));
+    const nude = dress({}), others = (slot) => Object.entries(nude.slots).filter(([k]) => k !== slot).flatMap((e) => e[1]), half = Math.max(8, p.style.colors >> 1);
+    const layer = (id, slot, outfit, key) => ({ id, slot, mine: dress(outfit).slots[key], rows: {} });
+    // where the gloves and the boots begin depends on the sleeves and the trousers; a layer ends where its own set does
+    const all = names.flatMap((n) => SLOTS.map((k) => layer(k + '_' + n, k, n === 'body' ? {} : { [k]: n, ...(k === 'chest' ? { gloves: n } : k === 'legs' ? { boots: n } : {}) }, k)));
+    for (const n of things) all.push(layer('item_' + n, items[n].kind, { items: [n] }, 'item:' + n));
+    const sets1 = new Map(), rest = (slot) => { if (!sets1.has(slot)) sets1.set(slot, others(slot)); return sets1.get(slot); };
+    /** All the layers in one pose: fn(layer, picture with only its pixels and the line around it where there is nothing else) */
+    const poses = (pose, yaw, style, fn) => {
+      const bent = new Map(), low = groundOf(pose, yaw, p.pitch, bent), under = new Map();
+      for (const L of all) {
+        const base = rest(L.slot), parts = base.concat(L.mine), n = base.length;
+        if (!under.has(L.slot)) under.set(L.slot, { parts: n, saved: null });
+        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot) }), im = T.finish(fr, style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
+        for (let y = B[1]; y <= B[3]; y++) for (let x = B[0]; x <= B[2]; x++) {
+          const q = y * SIZE + x;
+          if (D[q * 4 + 3] && !(fr.group[q] >= 0 ? own1(q) : (x > 0 && own1(q - 1)) || (x < SIZE - 1 && own1(q + 1)) || (y > 0 && own1(q - SIZE)) || (y < SIZE - 1 && own1(q + SIZE)))) D[q * 4 + 3] = 0;
+        }
+        fn(L, im);
+      }
+    };
+    const seen = new Map(all.map((L) => [L, []]));
+    for (const yaw of [0, 90, 180, 270]) poses(motions.STAND, yaw, { line: null }, (L, im) => seen.get(L).push(im));
+    for (const L of all) L.pal = T.palette(seen.get(L), half).concat(p.style.line ? [p.style.line] : []);
+    seen.clear();
+    for (const a of p.anims) p.yaws.forEach((yaw) => {
+      const row = new Map(all.map((L) => { const e = { file: name + L.id + '_' + a.name + '.png', animation: a.name, frames: [] }; return [L, e]; }));
+      for (const t of a.times) poses(a.at(t, yaw), yaw, p.style, (L, im) => row.get(L).frames.push(trim(L.pal.length ? T.limit(im, L.pal) : im)));
+      for (const e of row.values()) list.push(e);
+    });
+    const made = assemble(list, p);
+    for (const L of all) { info[L.id] = { slot: L.slot, files: {} }; for (const a of p.anims) { const f = name + L.id + '_' + a.name + '.png'; if (made.files[f]) info[L.id].files[a.name] = f; } }
+    // what hangs behind is drawn first when the figure looks at the camera, and last when it looks away
+    const order = Object.fromEntries(p.dirs.map((d) => [d, (Math.cos((YAW[d] * Math.PI) / 180) < -0.3 ? ['weapon', 'legs', 'boots', 'chest', 'head', 'gloves', 'hip', 'cape', 'hair'] : ['hair', 'cape', 'legs', 'boots', 'chest', 'head', 'hip', 'weapon', 'gloves']).filter((k) => all.some((L) => L.slot === k))]));
+    return { files: made.files, manifest: manifest(p, made, { layers: info, order }), warnings: made.warnings };
+  };
+
+  return { rig, sheets, items: Object.keys(items), notes, height: HEIGHT, dress, still, render, layers, motion: move, size: SIZE, ground: GROUND,
+    /** Where the middle of the head is in the picture of still(): [x, y] */
+    headAt: (o) => { const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'); return T.place(dress(s.outfit).parts, { rig, pose: move(s.animation).at(s.time, yaw), yaw, pitch: camera(s.view), height: HEIGHT, size: SIZE, ground: GROUND }).point('head', [0, (rig.joints.neck[1] + 1) / 2, 0]); } };
+}
+
+return { create, check, prompts, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };
+});
