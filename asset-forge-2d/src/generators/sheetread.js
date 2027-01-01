@@ -214,12 +214,15 @@ function read(image, opts) {
   // the neck is the narrowest place between the head and the arms. The rest of the body is measured from it: u = 1 for a tall
   // heroic figure, less for a big head on a small body
   const width = (r) => r[1] - r[0];
-  const from = Math.round(at(0.985)), to = Math.round(at(0.4)), wides = []; let neck = null, score = 0.95;
+  const from = Math.round(at(0.985)), to = Math.round(at(0.4)), wides = []; let neck = null;
   for (let y = from; y <= to; y++) { const e = outer(row('front', y)); wides.push(e ? width(e) : 0); }
-  for (let i = 1, above = 0; i < wides.length; i++) { // the line of a neck has something wider above it and below it
+  // below a neck there are arms beside the body. Without that rule, a robe between the hands and its wide hem looks like a neck
+  let hands = -1; for (let y = from; y < base; y++) if (row('front', y).filter((r) => width(r) > height * 0.02).length > 2) hands = y;
+  const lowest = hands > at(0.75) ? hands - height * 0.1 : Infinity;
+  for (let i = 1, above = 0, score = 0.95; i < wides.length; i++) { // the line of a neck has something wider above it and below it
     above = Math.max(above, wides[i - 1]);
     const below = Math.max(...wides.slice(i, i + Math.round(height * 0.14))), q = wides[i] / (Math.min(above, below) || 1);
-    if (wides[i] && q < score && from + i >= at(0.93)) { score = q; neck = from + i; }
+    if (wides[i] && q < score && from + i >= at(0.93) && from + i < lowest) { score = q; neck = from + i; }
   }
   if (neck == null) neck = at(1);
   const u = (base - neck) / height / 0.858, U = height * u, by = (t) => at(t * u), body = (a, b, fn) => rows(a * u, b * u, fn);

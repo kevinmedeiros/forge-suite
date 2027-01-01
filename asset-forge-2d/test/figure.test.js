@@ -94,13 +94,14 @@ test('green inside the drawing is not background', () => {
 });
 
 test('a robe is found with its hem, and one that hides the feet is refused', () => {
-  for (const [name, o] of Object.entries({ long: { robe: 0.11 }, short: { robe: 0.24 }, 'big head': { robe: 0.12, head: 1.9 }, noisy: { robe: 0.11, noise: 14 }, 'other order': { robe: 0.11, swap: true } })) {
+  for (const [name, o] of Object.entries({ long: { robe: 0.11 }, short: { robe: 0.24 }, 'big head': { robe: 0.12, head: 1.9 }, hair: { robe: 0.12, locks: 0.05 }, noisy: { robe: 0.11, noise: 14 }, 'other order': { robe: 0.11, swap: true } })) {
     const r = reader.read(sheet(o)), top = 0.872 + 0.128 * (o.head || 1);
     assert.ok(r.ok && r.robe, name + ': ' + JSON.stringify(r.problems));
     for (const v of ['front', 'left', 'back', 'right']) near((r.base - r.robe.hem[v]((r.V[v].x0 + r.V[v].x1) / 2)) / r.height, o.robe / top, 0.012, name + ' ' + v + ' hem');
     near((r.base - r.hand) / r.height, 0.46 / top, 0.02, name + ' hand');
   }
   assert.equal(reader.read(sheet()).robe, null);
+  assert.deepEqual(figure.check(sheet({ robe: 0.12, locks: 0.1 })).problems.map((p) => p.code), ['neck'], 'hair that hides the neck');
   const hidden = figure.check(sheet({ robe: 0.02 })); assert.ok(!hidden.ok && /boots/.test(hidden.problems.find((p) => p.level === 'error').fix));
 });
 
