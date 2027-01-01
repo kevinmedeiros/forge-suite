@@ -460,7 +460,7 @@ function create(spec) {
   };
 
   // room for the longest weapon in any direction; the sheets are cut to what is really used
-  const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = Math.ceil(HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.27 + 0.8 * reach)), GROUND = Math.round(HEIGHT * ABOVE);
+  const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = 2 * Math.ceil((HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.27 + 0.8 * reach)) / 2) /* even: the anchor is a whole pixel */, GROUND = Math.round(HEIGHT * ABOVE);
   const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
   // the body without equipment says how high the ground is, so that a figure and its separate layers always lie in the same place
   const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
@@ -544,7 +544,7 @@ function create(spec) {
     return { files, grid, warnings };
   };
   const plan = (o, more) => {
-    const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 8192 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
+    const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 4096 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
     if (odd1.length) throw new Error('Unknown option: ' + odd1.join(', ') + ' (have ' + known.join(', ') + ')');
     const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = s.animations || Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || Object.values(items).some((e) => e.kind === 'shield'));
     if (!(s.fps >= 4 && s.fps <= 60)) throw new Error('fps must be from 4 to 60, got ' + s.fps);
@@ -555,7 +555,7 @@ function create(spec) {
   /**
    * Sprite sheets of an outfit. o: { outfit, name='figure', view: side, rpg, isometric or degrees, directions: 1, 2, 4, 8 or a list, animations: [names],
    * fps=20: more frames for a second make the movement smoother and the sheets larger, effects=true, colors: { blade, hit, ground }, style: { colors=64, line },
-   * padding=1, maxSize=8192 } -> { files: { 'name_attack.png': Canvas, 'name_attack_fx.png': Canvas }, manifest, warnings }
+   * padding=1, maxSize=4096 } -> { files: { 'name_attack.png': Canvas, 'name_attack_fx.png': Canvas }, manifest, warnings }
    */
   const render = (o) => {
     const p = plan(o, ['outfit', 'effects', 'colors']), d = dress(p.s.outfit), name = p.s.name || 'figure', pal = paletteOf(d, p.pitch, p.style), list = [];

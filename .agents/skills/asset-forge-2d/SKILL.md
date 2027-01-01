@@ -81,7 +81,7 @@ Quando o personagem tem de ter a aparência de um **desenho**, use forge.figure:
 4. Descreva o personagem em um JSON ("look": "pixel" para pixel art com tons chapados e contorno; sem look, pintura em miniatura) e rode node bin/asset-forge-2d.js figure heroi.json --out <saida>. Comece com um conjunto, 2 direções e animations: ["idle", "walk", "attack"].
 5. Abra <nome>_preview.png (PNG animado), olhe o rosto, as junções da armadura e os pés, e mostre ao usuário antes de gerar o resto.
 6. Movimento travado: aumente fps (20 é o padrão; 24 a 30 é mais macio). Folha grande demais: menos altura, menos fps ou menos direções por vez.
-7. Na engine: desenhe cada quadro pelo anchor do JSON e a folha _fx por cima; filtro Nearest. event diz o quadro e o ponto em que o golpe acerta ou a magia sai.
+7. Na engine: desenhe cada quadro pelo anchor do JSON e a folha _fx por cima; filtro Nearest. Em Godot 4 e Phaser, copie o leitor pronto de engines/. event diz o quadro e o ponto em que o golpe acerta ou a magia sai.
 8. Habilidades: node bin/asset-forge-2d.js effect <nome> --colors <cor> --out <saida> (impact, wave, spin, orb, explosion, flame, ice, lightning, circle, heal, shockwave, dust). Combine o movimento cast com um efeito no event.points. Não peça efeitos a um gerador de imagens. As opções estão no README, em "Efeitos de habilidade".
 
 Robe e saia longa se movem como tecido, mas as duas botas têm que aparecer embaixo da barra. Escudo é um item (kind: "shield", no braço esquerdo) e o movimento dele é block. O formato do JSON e os limites estão no README, em "Personagem desenhado que vira sprite animado".

@@ -258,13 +258,41 @@ desenhar(a.file, coluna * a.cell[0], linha * a.cell[1], a.cell[0], a.cell[1], he
 // se a.effects existir, desenhe o mesmo quadro dessa folha por cima
 ~~~
 
-Use filtro Nearest e desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento.
+Use filtro Nearest e desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento. As folhas têm até 4096 pixels de largura, para abrir também em celulares; "maxSize" muda esse limite.
 
 attack, thrust, cast, parry e block têm também **event**: o quadro em que o golpe acerta ou a magia sai (frame) e o lugar, em pixels a partir do anchor, em cada direção (points). É ali que o jogo causa o dano e solta o seu efeito:
 
 ~~~js
 if (quadro === a.event.frame) soltar('orb', heroi.x + a.event.points.se[0], heroi.y + a.event.points.se[1]);
 ~~~
+
+### Godot e Phaser
+
+A pasta **engines/** tem um leitor pronto para cada uma. Copie o arquivo para o jogo, com os PNGs e o JSON: ele escolhe a folha, o quadro e a âncora, e avisa quando o golpe acerta. Serve para os personagens (figure), para as camadas (layers.json) e para os efeitos (effect).
+
+**Godot 4** (engines/forge_sprite.gd). A posição do nó é o chão entre os pés:
+
+~~~gdscript
+var heroi := ForgeSprite.new()
+heroi.file = "res://arte/heroi.json"
+heroi.position = Vector2(200, 300)
+add_child(heroi)
+heroi.hit.connect(func(ponto): soltar_efeito(ponto))
+heroi.play("attack", "se")
+~~~
+
+**Phaser 3 e 4** (engines/forge-sprite.phaser.js). Use pixelArt: true na configuração do jogo:
+
+~~~js
+preload() { ForgeSprite.load(this, 'heroi', 'arte/heroi.json'); }
+create() {
+  const heroi = new ForgeSprite(this, 200, 300, 'heroi');
+  heroi.on('hit', (x, y) => soltarEfeito(x, y));
+  heroi.play('attack', 'se');
+}
+~~~
+
+Nas camadas, diga qual entra em cada slot: heroi.layers = ["head_body", "chest_ferro", "item_espada"].
 
 ### Trocar equipamento com o jogo rodando
 
@@ -388,6 +416,7 @@ asset-forge-2d/
                                figure.js, sheetread.js, turnaround.js, motions.js, figureprompts.js: personagem desenhado
                                effects.js, skills.js: efeitos de golpe e de habilidade
   src/figurefile.js            Personagem desenhado descrito em JSON (comando figure)
+  engines/                     Leitores para Godot 4 e Phaser
   src/index.js                 API pública
   lab/index.html               Laboratório de parâmetros (texturas e UI)
   lab/character.html           Laboratório de personagem e equipamento

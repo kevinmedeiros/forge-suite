@@ -199,6 +199,13 @@ test('the sheets have what the manifest says, in every direction', () => {
   assert.deepEqual(Object.keys(c.render({ name: 'hero', animations: ['attack'], directions: 1, fps: 6, effects: false }).files), ['hero_attack.png']);
 });
 
+test('the anchor is a whole pixel with any height and any length of a weapon', () => {
+  for (const [height, length] of [[40, 0.5], [41, 0.61], [43, 0.77], [47, 0.95]]) {
+    const c = figure.create({ height, body: sheet({ height: 400 }), items: { pole: { kind: 'weapon', image: objects(), index: 0, length } } }), a = c.render({ outfit: { items: ['pole'] }, animations: ['idle', 'attack'], directions: ['e'], fps: 4 }).manifest.animations;
+    for (const [name, { anchor, cell, event }] of Object.entries(a)) assert.ok([...anchor, ...cell, ...(event ? event.points.e : [])].every(Number.isInteger), height + ' ' + name + ': ' + anchor);
+  }
+});
+
 test('the same input gives the same bytes', () => {
   const one = () => { const c = figure.create({ height: 48, body: sheet({ height: 400 }), items: { sword: { kind: 'weapon', image: objects(), index: 0 } } }), r = c.render({ outfit: { items: ['sword'] }, animations: ['attack'], directions: ['se'], fps: 8 }); return Object.values(r.files).map(bytes).concat(Buffer.from(JSON.stringify(r.manifest))); };
   const a = one(), b = one();
