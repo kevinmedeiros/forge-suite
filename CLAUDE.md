@@ -40,6 +40,7 @@ node bin/asset-forge-2d.js build projects/<familia>/generate_<asset>.js --out ou
 node bin/asset-forge-2d.js sheet out --out out/sheet.png
 node bin/asset-forge-2d.js check-sheet personagem.png      # a folha desenhada serve?
 node bin/asset-forge-2d.js figure personagem.json --out out   # sprites animados do personagem desenhado
+node bin/asset-forge-2d.js effect ice orb --out out           # efeitos de habilidade animados
 ```
 
 No Windows use `python`; no macOS/Linux pode ser `python3`.

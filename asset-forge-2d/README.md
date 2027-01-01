@@ -28,10 +28,11 @@ npm run lab                                # mostra o caminho das páginas do la
 |---|---|
 | node bin/asset-forge-2d.js build <script.js> [--out <dir>] | Executa um script de asset. Padrão de saída: out/ ao lado do script. |
 | node bin/asset-forge-2d.js sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title T] | Monta uma folha de contato rotulada com todos os PNG da pasta (recursivo). |
-| node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites, peças/corpos/animações de personagem, animações e cores de efeito de forge.figure e paletas. |
+| node bin/asset-forge-2d.js presets | Lista presets de tiles, temas de UI, ícones, partículas, sprites, peças/corpos/animações de personagem, animações de forge.figure, efeitos, cores de efeito e paletas. |
 | node bin/asset-forge-2d.js prompt <etapa> [--character, --clothes, --equipment, --items, --style "..."] | Escreve o pedido da folha para um gerador de imagens. Etapas: character, body, equipment, diagonal, items. |
 | node bin/asset-forge-2d.js check-sheet <folha.png...> [--kind turnaround, diagonal ou items] [--count N] | Diz se a folha serve e, se não, o que pedir. Sai com erro quando alguma não serve. |
 | node bin/asset-forge-2d.js figure <personagem.json> [--out <dir>] | Sprites animados de um personagem desenhado. |
+| node bin/asset-forge-2d.js effect <nome...> [--size N, --colors nome ou lista, --angle graus, --frames N, --seed N, --out <dir>] | Efeitos de habilidade animados: folha, JSON e prévia de cada um. all gera todos. |
 | node bin/asset-forge-2d.js lab | Imprime o caminho das duas páginas do laboratório (texturas/UI e personagem). |
 
 Um erro aparece em poucas linhas, com a linha do seu script que o causou. Acrescente --traceback ao comando para ver o erro completo.
@@ -89,6 +90,7 @@ forge.savePNG(c, 'arquivo.png');  forge.loadPNG('arquivo.png');
 | forge.tileable | tileable({ preset, seed, resolution, noise_density, plank_count, ramp_intensity, mode }), repeat(tile, nx, ny), seamScore(tile); presets: wood, wood_dark, dungeon_stone, brick, cobble, grass, dirt |
 | forge.character | create({ body, height, view, directions, animations, ... }).render(peças) -> folhas do corpo e de cada peça; item(nome ou definição); ITEMS, BODIES, VIEWS, SLOTS, ANIMATIONS. Veja a seção abaixo. |
 | forge.figure | create({ height, body, sets, items, diagonal, motions }) -> render(opções), layers(opções), still({ animation, time, direction, outfit }); check(imagem, { kind }), prompts. Veja a seção "Personagem desenhado". |
+| forge.effects | effect(nome, opções) -> { frames, image, frameSize, ms }; sheet(nome, opções) -> { image, frames, info }. Veja a seção "Efeitos de habilidade". |
 | forge.fromPreset | fromPreset(preset): gera a imagem de um JSON exportado pelo laboratório (qualquer preset de tile, paper, paper_dark, panel ou button) |
 
 ## Personagem com equipamento (forge.character)
@@ -197,10 +199,10 @@ O desenho é feito uma vez; **nenhum quadro é desenhado de novo**. Por isso o r
 | 6 | **Conferir cada folha antes de seguir** | check-sheet folha.png |
 | 7 | Gerar os sprites | figure heroi.json |
 
-Só os passos 1, 6 e 7 são obrigatórios: com uma folha já há um personagem animado. Os textos do comando prompt têm todas as condições de que o forge precisa; mude só o personagem, o equipamento e o estilo (--style "anime, cores chapadas, contorno fino"). O forge não chama nenhum gerador de imagens: ele escreve o pedido e confere o resultado.
+Só os passos 1, 6 e 7 são obrigatórios: com uma folha já há um personagem animado. Os textos do comando prompt têm todas as condições de que o forge precisa; mude só o personagem, o equipamento e o estilo. **--style** aceita três estilos prontos, painted (padrão), anime e pixel, ou o seu próprio texto ("aquarela, contorno fino"). O forge não chama nenhum gerador de imagens: ele escreve o pedido e confere o resultado.
 
 ~~~bash
-node bin/asset-forge-2d.js prompt character --character "espadachim de capa azul, cabelo curto preto" --style "anime 2D, flat colours, thin dark outline"
+node bin/asset-forge-2d.js prompt character --character "espadachim de jaqueta azul, cabelo curto preto" --style pixel
 node bin/asset-forge-2d.js check-sheet heroi.png armadura.png
 node bin/asset-forge-2d.js check-sheet --kind diagonal heroi_diagonal.png
 node bin/asset-forge-2d.js check-sheet --kind items --count 2 itens.png
@@ -236,10 +238,11 @@ heroi.png: cannot be used
 ~~~
 
 - **height**: altura do personagem em pixels (24 a 512).
+- **look**: o acabamento. painted (padrão) é a pintura em miniatura, com luz suave. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
 - **outfit**: set veste o conjunto inteiro; head, chest, gloves, legs e boots trocam uma peça (ferro nas botas, couro no peito); "body" é sem a peça.
 - **items**: kind é weapon (na mão), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem.
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
-- **animations**: idle, walk, run, attack, thrust, parry, hurt e die (padrão: todas). **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
+- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry, hurt e die (padrão: todas). **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
 
 Para cada personagem saem <nome>_<movimento>.png, <nome>_<movimento>_fx.png (rastro, impacto e poeira, para desenhar por cima), <nome>.json e **<nome>_preview.png**, um PNG animado com todos os movimentos: abra no navegador para aprovar antes de ir para a engine.
@@ -256,6 +259,12 @@ desenhar(a.file, coluna * a.cell[0], linha * a.cell[1], a.cell[0], a.cell[1], he
 ~~~
 
 Use filtro Nearest e desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento.
+
+attack, thrust, cast e parry têm também **event**: o quadro em que o golpe acerta ou a magia sai (frame) e o lugar, em pixels a partir do anchor, em cada direção (points). É ali que o jogo causa o dano e solta o seu efeito:
+
+~~~js
+if (quadro === a.event.frame) soltar('orb', heroi.x + a.event.points.se[0], heroi.y + a.event.points.se[1]);
+~~~
 
 ### Trocar equipamento com o jogo rodando
 
@@ -286,6 +295,40 @@ Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop"
 - Cabelo que cai sobre os ombros acompanha a cabeça em uma peça só. Para balançar, peça o rabo de cavalo ou a trança como item hair. Cabelo da mesma cor da roupa não dá para separar.
 - Sem a folha em diagonal, as direções se, sw, ne e nw usam o rosto do perfil ou da frente, com menos qualidade.
 - As folhas de um personagem têm que ter a mesma pose e o mesmo corpo: por isso os passos 2 a 4 usam a primeira folha como referência.
+
+## Efeitos de habilidade (forge.effects)
+
+Efeitos animados em pixel art, no mesmo traço do acabamento pixel: áreas chapadas, poucos tons, borda limpa e nenhum pixel meio transparente.
+
+| Efeito | O que é | Opções próprias |
+|---|---|---|
+| impact | batida com faíscas | angle, spread, sparks, tilt, ring |
+| wave | onda de corte que voa | angle |
+| spin | giro da lâmina em volta do personagem | pitch, turns, part: all, back ou front |
+| orb | bola de energia que voa (repete) | angle |
+| explosion | bola de fogo que vira fumaça | puffs, sparks |
+| flame | chama (repete) | width |
+| ice | cristais que saem do chão e quebram | spikes |
+| lightning | raio que cai | forks |
+| circle | círculo mágico no chão (repete) | pitch, open: 0 a 1, para abrir aos poucos |
+| heal | luz que sobe em volta do personagem (repete) | pitch, rays, sparks |
+| shockwave | onda no chão | pitch |
+| dust | poeira | way, puffs |
+
+Todos aceitam size, frames, ms, seed e **colors**: steel, ember, gold, arcane, poison, blood, dust, snow, fire, blast, ice, storm, holy, shadow, nature, water, rose ou a sua lista, do tom mais fraco para o mais forte. Trocar a cor faz outra habilidade: explosion com shadow é uma explosão sombria.
+
+~~~bash
+node bin/asset-forge-2d.js effect all --out out/efeitos
+node bin/asset-forge-2d.js effect orb --size 96 --colors ice --angle 180 --out out/efeitos
+~~~
+
+Cada efeito sai como <nome>.png, <nome>.json e <nome>_preview.png (PNG animado). No JSON, cell, columns, lines, frames e ms são como nos personagens, loop diz se o efeito repete e **anchor** é o ponto que vai no lugar do efeito: o chão em ice, lightning, heal, flame e dust, e o centro nos outros. Para um efeito em volta do personagem, desenhe circle antes dele; spin tem as metades back (antes do personagem) e front (depois).
+
+~~~js
+const { image, info } = forge.effects.sheet('ice', { size: 128, colors: 'ice', spikes: 9 });
+ctx.save('efeitos/gelo', image);
+ctx.saveJSON('efeitos/gelo', info);
+~~~
 
 ## Laboratório de parâmetros (lab/index.html)
 
@@ -341,7 +384,8 @@ asset-forge-2d/
   src/sheet.js                 Folha de contato
   src/solids.js                Formas 3D simples desenhadas por raios, base dos personagens (UMD)
   src/generators/              sprite.js, icons.js, particles.js; ui.js, tileable.js, character.js e wardrobe.js (UMD)
-                               figure.js, sheetread.js, turnaround.js, motions.js, effects.js, figureprompts.js: personagem desenhado
+                               figure.js, sheetread.js, turnaround.js, motions.js, figureprompts.js: personagem desenhado
+                               effects.js, skills.js: efeitos de golpe e de habilidade
   src/figurefile.js            Personagem desenhado descrito em JSON (comando figure)
   src/index.js                 API pública
   lab/index.html               Laboratório de parâmetros (texturas e UI)
@@ -354,7 +398,7 @@ asset-forge-2d/
 
 ## Testes
 
-npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros e as camadas juntas formam o personagem inteiro.
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros, as camadas juntas formam o personagem inteiro, o acabamento pixel tem tons chapados e o ponto do golpe cai na mão ou na lâmina. Nos efeitos: só as cores pedidas, nenhum pixel meio transparente, repetição sem salto e fim vazio.
 
 ## Licença
 

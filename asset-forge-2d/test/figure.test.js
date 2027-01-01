@@ -78,6 +78,21 @@ test('hair over the shoulders moves with the head, and clothes of the same colou
   for (const colors of [BODY, Object.assign({}, dressed, { chest: hair })]) assert.ok(Object.values(reader.read(sheet({ height: 600, colors, head: 1.8 })).hang).every((h) => h === null || h.deep < 0.02));
 });
 
+test('the arm of a profile is found, also when it hangs straight down', () => {
+  for (const hang of [0, -0.03, -0.06]) {
+    const g = figure.create({ height: 48, body: sheet({ colors: STEEL, hang }) }).sheets.body;
+    for (const S of ['L', 'R']) for (const t of [0.5, 0.54, 0.6]) {
+      const e = g.armSide(S)(g.py(t)), want = 0.014 + hang + ((-0.048 - 0.014 - hang) * (t - 0.47)) / 0.19;
+      near((g.r.axis.left - (e[0] + e[1]) / 2) / g.H, want, 0.016, 'hang ' + hang + ', arm ' + S + ' at ' + t);
+    }
+  }
+});
+
+test('green inside the drawing is not background', () => {
+  const colors = Object.assign({}, STEEL, { chest: [40, 130, 62] }), g = figure.create({ height: 48, body: sheet({ colors }) }).sheets.body, i = (Math.round(g.py(0.7)) * g.full.width + Math.round(g.r.front)) * 4, p = g.full.data.subarray(i, i + 4);
+  assert.ok(p[3] === 255 && p[1] > p[0] * 2 && p[1] > p[2] * 1.6, 'the coat is ' + [...p]);
+});
+
 test('the gloves and the boots begin where the drawing changes', () => {
   const g = hero().sheets.steel;
   near(g.cut.gloves, CUTS.gloves, 0.012, 'gloves');
@@ -198,6 +213,37 @@ test('layers put together are the figure rendered at once', () => {
   }
 });
 
+test('the pixel look has flat tones, lines and the same shape', () => {
+  const spec = { height: 64, body: sheet({ height: 480 }), sets: { steel: sheet({ height: 480, colors: STEEL, grow: 0.008 }) }, items: { sword: { kind: 'weapon', image: objects(), index: 0 } } }, c = figure.create(Object.assign({ look: 'pixel' }, spec)), o = { outfit: { set: 'steel', items: ['sword'] }, animation: 'walk', time: 0.2 };
+  for (const direction of ['s', 'e', 'nw']) {
+    const a = c.still(Object.assign({ direction }, o)), b = hero().still(Object.assign({ direction }, o)), A = ink(a), B = ink(b), colors = new Set(), same = (im, s) => { let n = 0; for (const q of s) if (s.has(q + 1) && [0, 1, 2].every((e) => im.data[q * 4 + e] === im.data[q * 4 + 4 + e])) n++; return n / s.size; };
+    for (const q of A) { assert.equal(a.data[q * 4 + 3], 255); colors.add([...a.data.subarray(q * 4, q * 4 + 3)].join()); }
+    assert.ok(colors.size <= 60 && colors.has('18,12,22'), direction + ': ' + colors.size + ' colours');
+    assert.ok(same(a, A) > same(b, B) * 1.3, direction + ': ' + same(a, A).toFixed(2) + ' of the neighbours are equal, painted ' + same(b, B).toFixed(2));
+    near(A.size / B.size, 1, 0.06, direction + ' size');
+  }
+  const d = { directions: ['s', 'e'], animations: ['walk'], fps: 5 }, L = c.layers(Object.assign({ items: ['sword'] }, d)), R = c.render(Object.assign({ outfit: o.outfit, effects: false }, d)), tones = (files) => { const s = new Set(); for (const im of files) for (let i = 0; i < im.data.length; i += 4) if (im.data[i + 3]) s.add((im.data[i] << 16) | (im.data[i + 1] << 8) | im.data[i + 2]); return s; };
+  const layer = tones(Object.entries(L.files).filter(([n]) => /_steel_|item_/.test(n)).map((e) => e[1])), whole = tones(Object.values(R.files));
+  assert.ok([...whole].filter((k) => !layer.has(k)).length <= whole.size * 0.1, 'the layers have the tones of the figure');
+  assert.throws(() => figure.create(Object.assign({ look: 'oil' }, spec)), /Unknown look: oil \(have painted, pixel\)/);
+});
+
+test('the manifest says when and where a blow lands', () => {
+  const c = hero(), r = c.render({ outfit: { items: ['sword'] }, animations: ['attack', 'cast', 'walk'], directions: ['s', 'e', 'w'], fps: 12 }), A = r.manifest.animations;
+  assert.equal(A.walk.event, undefined);
+  for (const [name, time] of [['attack', 0.5], ['cast', 0.52]]) {
+    near(A[name].event.frame / (A[name].frames - 1), time, 0.06, name);
+    assert.deepEqual(Object.keys(A[name].event.points), ['s', 'e', 'w']);
+    for (const d of ['s', 'e', 'w']) { // the point is on the hand or on the blade
+      const im = c.still({ outfit: { items: ['sword'] }, animation: name, time, direction: d }), [x, y] = A[name].event.points[d]; let n = 0;
+      for (let j = -4; j <= 4; j++) for (let i = -4; i <= 4; i++) if (im.data[((c.ground + y + j) * im.width + Math.round(c.size / 2) + x + i) * 4 + 3]) n++;
+      assert.ok(n > 5, name + ' ' + d + ': nothing at ' + [x, y]);
+    }
+  }
+  assert.ok(A.cast.event.points.e[0] > 12 && A.cast.event.points.w[0] < -12, 'the hand points to the front');
+  assert.throws(() => motions.motion({ duration: 1, keys: [[0, {}]], event: { time: 2, at: 'weapon' } }, 'x'), /event needs time/);
+});
+
 test('a movement of the game is data too, and mistakes in it are explained', () => {
   const c = figure.create({ height: 48, body: sheet({ height: 400 }), motions: { wave: { duration: 600, loop: true, keys: [[0, {}], [0.5, { armL: [150, 20, 20, 0] }]] } } }), r = c.render({ animations: ['wave'], directions: 1, fps: 10 });
   assert.equal(r.manifest.animations.wave.frames, 6);
@@ -216,6 +262,8 @@ test('prompts have the conditions that the reader checks', () => {
   assert.match(P.equipment({ equipment: 'red boots' }), /exactly the same places[^]+red boots/);
   assert.match(P.diagonal({ equipment: true }), /Image 2 shows the same character/);
   assert.match(P.items({ items: ['a sword', 'a cape'] }), /2 separate object[^]+1\) a sword\.\n2\) a cape\./);
+  for (const k of Object.keys(P.STYLES)) assert.ok(P.character({ character: 'x', style: k }).includes('Style: ' + P.STYLES[k]), k);
+  assert.match(P.items({ items: ['a sword'], style: 'ink on paper' }), /Style: ink on paper\./);
   for (const k of ['character', 'equipment', 'items']) assert.throws(() => P[k](), /This prompt needs/);
 });
 
@@ -253,7 +301,7 @@ test('CLI: ask for a sheet, check it and make the character', () => {
   for (const f of files) assert.ok(forge.loadPNG(path.join(dir, 'out', f)).width > 0, f);
 
   for (const [args, status, message] of [
-    [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
+    [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, look, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
     [['figure', 'missing.json'], 1, /Picture not found: .*none\.png/], [['figure', 'nothing.json'], 1, /file not found/], [['figure'], 2, /needs a JSON file/], [['prompt'], 2, /needs a step: character, body, equipment, diagonal, items/], [['prompt', 'character'], 2, /needs --character/],
     [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
   ]) { const r = cli(...args); assert.equal(r.status, status, args.join(' ') + ': ' + r.stderr); assert.match(r.stderr, message); assert.ok(!/\n\s+at .+:\d+:\d+/.test(r.stderr), r.stderr); }

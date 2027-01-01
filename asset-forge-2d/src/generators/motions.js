@@ -87,6 +87,18 @@ const guard = (arm, hand, late) => [
   [0.72, { root: [0, -0.038, -0.006], spine: [5, -9, 0], head: [0, 8, 0], armR: [arm[0] - 6, arm[1] + 3, arm[2], 0], armL: [38, 16, 70, 0], handR: hand }],
   [1, {}],
 ];
+// the free hand gathers the light at the chest, and opens to the front
+const CAST = [
+  [0, {}],
+  [0.16, { root: [0, -0.04, -0.01], hips: [0, -12, 0], spine: [9, -18, 0], head: [6, 14, 0], armR: [2, 26, 36, 0], armL: [30, 4, 96, 0] }],
+  [0.34, { root: [0, -0.052, -0.035], hips: [-1, -4, 0], spine: [4, 6, 0], head: [5, -6, 0], armR: [-6, 30, 44, 0], armL: [22, 2, 124, 0], handR: [50, 30, 0], footL: [0.012, 0, 0.1, 5, 4] }],
+  [0.44, { root: [0, -0.05, -0.042], hips: [-2, 0, 0], spine: [0, 12, 0], head: [3, -12, 0], armR: [-10, 32, 46, 0], armL: [16, 4, 130, 0], handR: [52, 30, 0], footL: [0.012, 0.03, 0.15, 10, 4] }],
+  [0.52, { root: [0, -0.074, 0.07], hips: [4, -24, 0], spine: [11, -34, 0], head: [-6, 42, 0], armR: [-34, 34, 30, 0], armL: [92, 2, 8, 0], handR: [40, 26, 0], handL: [-38, 0, 0], footL: [0.012, 0, 0.27, 0, 4], footR: [0.014, 0, -0.1, -12, 30] }],
+  [0.6, { root: [0, -0.08, 0.082], hips: [4, -25, 0], spine: [12, -36, 0], head: [-7, 44, 0], armR: [-38, 34, 30, 0], armL: [90, 2, 12, 0], handR: [40, 26, 0], handL: [-42, 0, 0], footL: [0.012, 0, 0.27, 0, 4], footR: [0.014, 0, -0.1, -15, 30] }],
+  [0.74, { root: [0, -0.072, 0.07], hips: [3, -22, 0], spine: [10, -31, 0], head: [-5, 38, 0], armR: [-26, 32, 32, 0], armL: [84, 5, 20, 0], handR: [42, 28, 0], handL: [-34, 0, 0], footL: [0.012, 0, 0.27, 0, 4], footR: [0.014, 0, -0.1, -11, 30] }],
+  [0.88, { root: [0, -0.04, 0.018], hips: [1, -12, 0], spine: [6, -20, 0], head: [-3, 20, 0], armR: [0, 27, 32, 0], armL: [38, 16, 40, 0], footL: [0.012, 0.03, 0.17, 4, 4], footR: [0.014, 0, -0.1, -2, 26] }],
+  [1, {}],
+];
 const HURT = [
   [0, { root: [0, -0.028, -0.01], spine: [-4, -6, 0], head: [-6, 8, 0], armR: [22, 30, 46, 0], armL: [24, 28, 52, 0] }],
   [0.2, { root: [0, -0.034, -0.06], hips: [-4, 2, 2], spine: [-20, 14, 5], head: [-22, -4, 6], armR: [42, 44, 46, 0], armL: [46, 46, 52, 0], handR: [30, 0, -24], footL: [0.012, 0, 0.1, 12, 4], footR: [0.014, 0.03, -0.14, 0, 26] }],
@@ -112,15 +124,17 @@ const DIE = [
 /**
  * duration: milliseconds. rate: part of the frames per second that it needs (a slow movement needs fewer). wind: how hard the air pushes the cape.
  * effects, in time from 0 to 1: trail [from, to] and pierce follow the blade; hit { time, at: place on the blade }; steps: when each foot touches the ground; fall.
+ * event: { time, at: 'weapon' or 'hand.L' }: when and where the blow lands or the spell leaves; the game puts its own effect there.
  */
 const MOTIONS = {
   idle: { duration: 2400, rate: 0.5, loop: true, pose: idle, wind: 0 },
   walk: { duration: 960, loop: true, pose: walk, wind: 9 },
   run: { duration: 640, rate: 1.15, loop: true, pose: run, wind: 38, effects: { steps: [[0, 'L'], [0.5, 'R']] } },
-  attack: { duration: 900, rate: 1.15, keys: ATTACK, effects: { trail: [0.37, 0.64] } },
-  thrust: { duration: 850, rate: 1.15, keys: THRUST, effects: { pierce: 0.45, hit: { time: 0.46, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
+  attack: { duration: 900, rate: 1.15, keys: ATTACK, event: { time: 0.5, at: 'weapon' }, effects: { trail: [0.37, 0.64] } },
+  thrust: { duration: 850, rate: 1.15, keys: THRUST, event: { time: 0.46, at: 'weapon' }, effects: { pierce: 0.45, hit: { time: 0.46, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
+  cast: { duration: 1050, keys: CAST, event: { time: 0.52, at: 'hand.L' } },
   // seen from the left front, a blade that crosses the body points to the camera: there the guard is upright
-  parry: { duration: 800, keys: guard([66, 6, 48, 0], [14, -62, 0], -8), by: { yaws: [270, 315], keys: guard([64, 2, 56, 0], [34, -14, 0], 0) }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
+  parry: { duration: 800, keys: guard([66, 6, 48, 0], [14, -62, 0], -8), by: { yaws: [270, 315], keys: guard([64, 2, 56, 0], [34, -14, 0], 0) }, event: { time: 0.33, at: 'weapon' }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
   hurt: { duration: 620, keys: HURT },
   die: { duration: 1700, keys: DIE, rest: { footL: null, footR: null, root: [0, 0, 0], hips: [0, 0, 0], spine: [5, -14, 0], head: [-2, 12, 0] }, effects: { fall: 0.755 } },
 };
@@ -152,6 +166,7 @@ function motion(def, name) {
   const fail = (m) => { throw new Error('Animation ' + name + ': ' + m); };
   if (!def || (typeof def.pose !== 'function' && (!Array.isArray(def.keys) || !def.keys.length))) fail('needs pose: (t) => pose, or keys: [[time, pose], ...]');
   if (!(def.duration > 0)) fail('duration must be a number of milliseconds, more than 0');
+  if (def.event && !(def.event.time >= 0 && def.event.time <= 1 && ['weapon', 'hand.L', 'hand.R'].includes(def.event.at))) fail('event needs time from 0 to 1 and at: weapon, hand.L or hand.R');
   const ordered = (keys) => keys.every((k, i) => Array.isArray(k) && k[0] >= 0 && k[0] <= 1 && (!i || k[0] > keys[i - 1][0]));
   if (def.keys && !ordered(def.keys)) fail('the times of the keys must grow from 0 to 1');
   const rest = Object.assign({}, STAND, def.rest), raw = (t, yaw) => (def.pose ? Object.assign({}, rest, def.pose(t, yaw)) : turn.poseAt(def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, t, def.loop, rest));
@@ -159,7 +174,7 @@ function motion(def, name) {
   const at = (t, yaw) => { const p = raw(t, yaw || 0); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } return p; };
   /** Number of frames and their times for a wanted speed. */
   const frames = (fps) => { const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))); return { count: n, ms: Math.round(def.duration / n), times: Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1))) }; };
-  return { name, duration: def.duration, loop: !!def.loop, hold: def.hold || 0, effects: def.effects || null, at, frames };
+  return { name, duration: def.duration, loop: !!def.loop, hold: def.hold || 0, effects: def.effects || null, event: def.event || null, at, frames };
 }
 return { MOTIONS, STAND, motion, step };
 });

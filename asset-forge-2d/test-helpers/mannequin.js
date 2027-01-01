@@ -8,11 +8,11 @@ const STEEL = { skin: [224, 172, 138], hair: [128, 138, 152], chest: [60, 92, 15
 
 /**
  * o: { height: pixels of the figure, colors, grow: extra width of the clothes, head: size of the head, arm: degrees between arm and body,
- *      legs: distance between the legs (below 0.04 they touch), locks: length of hair that hangs over the shoulders, swap: profiles in the other order, same: both profiles look left, scales: [4 sizes], drop: how much each
+ *      hang: how far the hand goes to the front in the profiles, legs: distance between the legs (below 0.04 they touch), locks: length of hair that hangs over the shoulders, swap: profiles in the other order, same: both profiles look left, scales: [4 sizes], drop: how much each
  *      view goes down, background, noise, gap: pixels between the views, margin, figures: which views are drawn }
  */
 function sheet(o) {
-  const s = Object.assign({ height: 700, colors: BODY, grow: 0, head: 1, arm: 15, legs: 0.052, locks: 0, swap: false, same: false, scales: [1, 1, 1, 1], drop: [0, 0, 0, 0], background: [0, 255, 0], noise: 0, gap: 0.14, margin: 0.06, seed: 1 }, o);
+  const s = Object.assign({ height: 700, colors: BODY, grow: 0, head: 1, arm: 15, hang: 0, legs: 0.052, locks: 0, swap: false, same: false, scales: [1, 1, 1, 1], drop: [0, 0, 0, 0], background: [0, 255, 0], noise: 0, gap: 0.14, margin: 0.06, seed: 1 }, o);
   const H = s.height, wide = Math.round(H * 0.62), space = Math.round(H * s.gap), pad = Math.round(H * s.margin), order = s.figures || ['front', s.swap ? 'right' : 'left', 'back', s.same ? 'left' : s.swap ? 'left' : 'right'];
   const W = pad * 2 + wide * order.length + space * (order.length - 1), T = H + pad * 2 + Math.round(Math.max(...s.drop) * H), c = forge.createCanvas(W, T, { mode: 'pixel' }), d = c.data, line = Math.max(2, Math.round(H * 0.0045));
   for (let i = 0; i < W * T; i++) { d[i * 4] = s.background[0]; d[i * 4 + 1] = s.background[1]; d[i * 4 + 2] = s.background[2]; d[i * 4 + 3] = 255; }
@@ -47,7 +47,7 @@ function sheet(o) {
       at(0, 0.5, (t) => (t < 0.045 ? e2(-0.045 - g, 0.105) : e2(-lerp(0.036, 0.062, t / 0.5) - g, lerp(0.034, 0.058, t / 0.5) + g)), limb);
       at(0.845, 0.885, () => e2(-0.03, 0.026), P.skin);
       at(0.47, 0.85, (t) => (t > 0.82 ? e2(-0.05, 0.045) : e2(-0.068 - g, lerp(0.058, 0.075, (t - 0.5) / 0.25) + g)), (t) => (t < 0.57 && t > 0.54 ? P.belt : P.chest));
-      at(0.46, 0.83, (t) => { const m = t > 0.66 ? lerp(-0.048, -0.03, (t - 0.66) / 0.17) : lerp(0.014, -0.048, (t - 0.47) / 0.19), w = (t < 0.51 ? 0.032 : 0.033) + g * 0.5; return e2(m - w, m + w); }, sleeve);
+      at(0.46, 0.83, (t) => { const m = t > 0.66 ? lerp(-0.048, -0.03, (t - 0.66) / 0.17) : lerp(0.014 + s.hang, -0.048, (t - 0.47) / 0.19), w = (t < 0.51 ? 0.032 : 0.033) + g * 0.5; return e2(m - w, m + w); }, sleeve);
       at(chin, top, (t) => { const q = round(chin, top, 0, R * 1.08)(t); return e2(q[0], q[1]); }, (t) => (t > chin + (top - chin) * 0.62 ? P.hair : P.skin));
     }
     if (s.locks) for (const m of view === 'back' ? [-0.055, -0.02, 0.02, 0.055] : view === 'front' ? [-0.06, 0.06] : view === 'left' ? [0.02, 0.055] : [-0.055, -0.02]) at(chin - s.locks, chin + 0.12, (t) => { const w = 0.019 * Math.sqrt(Math.min(1, Math.max(0, (t - chin + s.locks) / 0.03))); return [m - w, m + w]; }, P.hair);

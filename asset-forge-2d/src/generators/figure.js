@@ -15,6 +15,11 @@ const BONE = { torso: 'chest', head: 'head', 'arm.L': 'upper.L', 'arm.R': 'upper
 const VIEWS = { side: 4, rpg: 26, isometric: 35 };
 const YAW = { s: 0, se: 45, e: 90, ne: 135, n: 180, nw: 225, w: 270, sw: 315 };
 const DIRECTIONS = { 1: ['s'], 2: ['e', 'w'], 4: ['s', 'e', 'n', 'w'], 8: ['s', 'se', 'e', 'ne', 'n', 'nw', 'w', 'sw'] };
+/**
+ * How the sprites are painted. painted: small copy of a painting, with soft light. pixel: flat tones with hard edges, shadow in one step and dark
+ * lines between the parts, like pixel art drawn by hand. vivid: more contrast and saturation; tones: colours for each sheet.
+ */
+const LOOKS = { painted: {}, pixel: { flat: true, tones: 44, vivid: 0.3, style: { line: [18, 12, 22], sharp: 0, seams: true, gap: 0.05 } } };
 const median = (l) => l.slice().sort((a, b) => a - b)[l.length >> 1], own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const pick = (table, key, what) => { if (!own(table, key)) throw new Error('Unknown ' + what + ': ' + key + ' (have ' + Object.keys(table).join(', ') + ')'); return table[key]; };
 const copy = (img) => ({ width: img.width, height: img.height, data: Uint8ClampedArray.from(img.data) });
@@ -114,16 +119,19 @@ function skeletonOf(g) {
 
 // ---------- objects that are not clothes ----------
 
+const cropped = (o) => { const [x0, y0, x1, y1] = o.box, w = x1 - x0, data = new Uint8ClampedArray(w * (y1 - y0) * 4); for (let y = y0; y < y1; y++) { const k = (y * o.full.width + x0) * 4; data.set(o.full.data.subarray(k, k + w * 4), (y - y0) * w * 4); } return { width: w, height: y1 - y0, data }; };
 /** One object of a picture on green. spec: { image, index: which one, from left to right } */
-function objectOf(spec, name) {
+function objectOf(spec, name, inks) {
   if (!spec || !spec.image || !spec.image.data) throw new Error('Item "' + name + '" needs an image on a flat green background');
   const r = reader.readLoose(spec.image, 'items'), img = T.cutout(spec.image), figs = r.figures;
   if (r.problems.some((p) => p.code === 'background')) need(r, 'picture of the item "' + name + '"');
   const f = spec.index == null ? figs.slice().sort((a, b) => b.area - a.area)[0] : figs[spec.index];
   if (!f) throw new Error('Item "' + name + '": the picture has ' + figs.length + ' object(s) on green' + (spec.index == null ? '' : ', there is no number ' + spec.index));
-  return { full: T.unline(img, odd((f.y1 - f.y0) * 0.007)), box: [f.x0, f.y0, f.x1 + 1, f.y1 + 1] };
+  const o = { full: T.unline(img, odd((f.y1 - f.y0) * 0.007)), box: [f.x0, f.y0, f.x1 + 1, f.y1 + 1] };
+  if (inks) o.tones = inks(cropped(o));
+  return o;
 }
-const scaled = (o, pixels) => { const img = T.shrink(o.full, pixels / (o.box[3] - o.box[1])); img.scale = img.width / o.full.width; return img; };
+const scaled = (o, pixels) => { const k = pixels / (o.box[3] - o.box[1]), img = o.tones ? T.posterize(o.full, Math.min(1, k), o.tones) : T.shrink(o.full, k); img.scale = img.width / o.full.width; return img; };
 
 /** Solid cut from a picture: its thickness follows the width of each row. place(a, t, d): a = across (pixels), t = along (0 to 1), d = depth */
 function carve(o, pixels, thick, place) {
@@ -133,26 +141,26 @@ function carve(o, pixels, thick, place) {
 }
 
 /** Weapon drawn upright, point up. The hand closes around `grip` (0 = point, 1 = end); without it, just below the guard. */
-function weaponOf(spec, name, rig) {
-  const o = objectOf(spec, name), b = o.box, tall = b[3] - b[1], J = rig.hand, length = spec.length || 0.57;
+function weaponOf(spec, name, rig, inks) {
+  const o = objectOf(spec, name, inks), b = o.box, tall = b[3] - b[1], J = rig.hand, length = spec.length || 0.57;
   let guard = 0.78, wide = 0;
   for (let t = 0.5; t < 0.95; t += 0.004) { const q = T.runs(o.full, Math.round(lerp(b[1], b[3], t)), b[0], b[2]), w = q.length ? q[q.length - 1][1] - q[0][0] : 0; if (w > wide) { wide = w; guard = t; } }
   const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - guard) * length];
   const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || 1), (a, t, d) => [at[0] + d, at[1] + a * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'hand.R'), group: GROUP.weapon, bone: 'hand.R', hangs: true }));
-  return { kind: 'weapon', build, tip, heel, length };
+  return { kind: 'weapon', object: o, build, tip, heel, length };
 }
 
 /** Object that hangs from the belt at the left side: a scabbard, a quiver, a bag. */
-function hipOf(spec, name, rig) {
-  const o = objectOf(spec, name), b = o.box, length = spec.length || 0.43, s = length / (b[3] - b[1]), u = rig.unit, top = [0.112, rig.joints.hips[1] + 0.035 * u, 0.032], dir = [0.22, -0.82, -0.46], l = Math.hypot(...dir), ax = dir.map((v) => v / l);
+function hipOf(spec, name, rig, inks) {
+  const o = objectOf(spec, name, inks), b = o.box, length = spec.length || 0.43, s = length / (b[3] - b[1]), u = rig.unit, top = [0.112, rig.joints.hips[1] + 0.035 * u, 0.032], dir = [0.22, -0.82, -0.46], l = Math.hypot(...dir), ax = dir.map((v) => v / l);
   const w = [0, ax[2], -ax[1]].map((v) => v / Math.hypot(ax[1], ax[2])), n = [w[1] * ax[2] - w[2] * ax[1], w[2] * ax[0] - w[0] * ax[2], w[0] * ax[1] - w[1] * ax[0]];
   const build = (pixels) => carve(o, pixels * length, () => 0.014, (a, t, d) => [0, 1, 2].map((i) => top[i] + ax[i] * t * length + w[i] * a * s + n[i] * d)).map((mesh) => ({ mesh: T.attach(rig, mesh, 'hips'), group: GROUP.hip, bone: 'hips', hangs: true }));
-  return { kind: 'hip', build, from: top, to: top.map((v, i) => v + ax[i] * length) };
+  return { kind: 'hip', object: o, build, from: top, to: top.map((v, i) => v + ax[i] * length) };
 }
 
 /** Cape: cloth that lies on the shoulders and hangs behind. spec: { image, length, side: 'both' or 'left' } */
-function capeOf(spec, name, rig) {
-  const o = objectOf(spec, name), half = spec.side === 'left', N = 30, R = 64, J = rig.joints, k0 = rig.unit, sx = J.shoulder[0] / 0.116, S = J.shoulder[1];
+function capeOf(spec, name, rig, inks) {
+  const o = objectOf(spec, name, inks), half = spec.side === 'left', N = 30, R = 64, J = rig.joints, k0 = rig.unit, sx = J.shoulder[0] / 0.116, S = J.shoulder[1];
   const fold = half ? 0.14 : 0.07, length = spec.length || (half ? 0.47 : 0.72) * k0, x0 = (half ? -0.012 : -0.15) * sx, x1 = (half ? 0.152 : 0.15) * sx;
   const top = (x) => S + 0.056 * k0 - Math.max(0, Math.abs(x) - 0.045 * sx) * 0.5, back = (x) => -0.091 * k0 + Math.abs(x) * 0.14;
   const rest = (u, t) => {
@@ -202,15 +210,15 @@ function capeOf(spec, name, rig) {
     mesh.near = new Float32Array((R + 1) * (N + 1)).map((_, i) => smooth(fold * 1.2, 0.35, Math.floor(i / (N + 1)) / R));
     return [{ mesh, group: GROUP.cape, bone: 'chest', hangs: true, pts, bias: (yaw) => -0.07 * Math.cos((yaw * Math.PI) / 180) }];
   };
-  return { kind: 'cape', build };
+  return { kind: 'cape', object: o, build };
 }
 
 /**
  * Ponytail or braid: hair that hangs from a tie. It is drawn hanging from the top, and from every direction it looks like the drawing.
  * spec: { image, length, at: [side, up, back] - place of the tie in the head: side -1 to 1, up 0 (neck) to 1 (top), back 0 to 1, lift: degrees at which it leaves the head }
  */
-function hairOf(spec, name, rig) {
-  const o = objectOf(spec, name), b = o.box, length = spec.length || 0.4, s = length / (b[3] - b[1]), at = spec.at || [0, 0.7, 0.9], lift = spec.lift == null ? 80 : spec.lift, J = rig.joints.neck, tall = 1 - J[1], top = [at[0] * tall * 0.42, J[1] + at[1] * tall, J[2] - at[2] * tall * 0.4];
+function hairOf(spec, name, rig, inks) {
+  const o = objectOf(spec, name, inks), b = o.box, length = spec.length || 0.4, s = length / (b[3] - b[1]), at = spec.at || [0, 0.7, 0.9], lift = spec.lift == null ? 80 : spec.lift, J = rig.joints.neck, tall = 1 - J[1], top = [at[0] * tall * 0.42, J[1] + at[1] * tall, J[2] - at[2] * tall * 0.4];
   const build = (pixels) => {
     const R = Math.max(24, Math.ceil(pixels * length * 1.8)), N = Math.max(12, Math.ceil(pixels * (b[2] - b[0]) * s * 1.8));
     const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: b, rows: R, columns: N, place: (u, t) => [(u * (b[2] - b[0]) * s) / 2, top[1] - t * length, top[2]] })[0], 'head');
@@ -227,7 +235,7 @@ function hairOf(spec, name, rig) {
     };
     return [{ mesh, group: GROUP.hair, bone: 'head', hangs: true, pts }];
   };
-  return { kind: 'hair', build };
+  return { kind: 'hair', object: o, build };
 }
 
 // ---------- the figure ----------
@@ -241,24 +249,29 @@ function create(spec) {
   if (!spec || !spec.body) throw new Error('figure.create needs { body: image of the turnaround sheet }');
   const HEIGHT = spec.height == null ? 128 : spec.height;
   if (!(HEIGHT >= 24 && HEIGHT <= 512)) throw new Error('height must be from 24 to 512 pixels, got ' + HEIGHT);
-  const entry = (v) => (v && v.data ? { image: v } : v), sheets = {}, notes = {};
+  const LOOK = pick(LOOKS, spec.look || 'painted', 'look'), entry = (v) => (v && v.data ? { image: v } : v), sheets = {}, notes = {};
   const load = (name, e, body) => { if (!e || !e.image || !e.image.data) throw new Error('The sheet "' + name + '" has no image'); const r = need(reader.read(e.image, { views: e.views || spec.views || ['front', 'left', 'back', 'right'] }), 'sheet "' + name + '"'); notes[name] = r.problems; return Object.assign(guides(r, name, body, e.cuts), { diagonal: e.diagonal || null }); };
   const main = entry(spec.body), base = (sheets.body = load('body', Object.assign({ diagonal: spec.diagonal }, main)));
+  /** The flat tones of a drawing, and of the place above a row (a face is small: alone it would lose its colours to the clothes). */
+  const inks = (img, n, row) => {
+    const part = (from, to) => { const d = img.data.slice(from * img.width * 4, to * img.width * 4); return { width: img.width, height: to - from, data: d }; }, cut = row ? Math.round(row) : 0, head = cut ? T.palette([part(0, cut)], Math.round(n * 0.4), 30) : [], all = head.concat(T.palette([part(cut, img.height)], n - head.length, 50));
+    return T.tones(all, all.map((c) => T.vivid(c, LOOK.vivid)), true);
+  };
   const rig = skeletonOf(base), u = rig.unit, neck = base.ty(base.r.neck);
   for (const [name, e] of Object.entries(spec.sets || {})) { if (name === 'body') throw new Error('"body" is the name of the sheet without equipment'); sheets[name] = load(name, entry(e), base); }
   const items = {};
-  for (const [name, e] of Object.entries(spec.items || {})) items[name] = pick({ weapon: weaponOf, hip: hipOf, cape: capeOf, hair: hairOf }, e && e.kind, 'kind of item')(e, name, rig);
+  for (const [name, e] of Object.entries(spec.items || {})) items[name] = pick({ weapon: weaponOf, hip: hipOf, cape: capeOf, hair: hairOf }, e && e.kind, 'kind of item')(e, name, rig, LOOK.flat ? (im) => inks(im, 14) : null);
 
   // colour of the skin, to leave the neck out of a collar
   const skin = (() => { const g = base, s = [0, 0, 0, 0]; for (let y = base.r.neck - 3; y <= base.r.neck + 3; y++) for (const q of T.runs(g.full, y, g.r.V.front.x0, g.r.V.front.x1)) for (let x = Math.round(lerp(q[0], q[1], 0.3)); x <= lerp(q[0], q[1], 0.7); x++) { const i = (Math.round(y) * g.full.width + x) * 4; for (let e = 0; e < 3; e++) s[e] += g.full.data[i + e]; s[3]++; } return s.slice(0, 3).map((v) => v / (s[3] || 1)); })();
   const tone = (r, g, b) => { const l = r + g + b || 1; return [r / l, g / l]; }, st = tone(...skin), isSkin = (r, g, b) => { const t = tone(r, g, b); return r + g + b > (skin[0] + skin[1] + skin[2]) * 0.42 && Math.hypot(t[0] - st[0], t[1] - st[1]) < 0.045; };
 
-  const pictures = new Map(), small = (g) => { let img = pictures.get(g); if (!img) { img = T.shrink(g.full, (HEIGHT * 2.2) / g.H); img.scale = img.width / g.full.width; pictures.set(g, img); } return img; };
+  const pictures = new Map(), small = (g) => { let img = pictures.get(g); if (!img) { if (LOOK.flat) g.tones = inks(g.full, LOOK.tones, g.r.neck); img = LOOK.flat ? T.posterize(g.full, Math.min(1, (HEIGHT * 2) / g.H), g.tones) : T.shrink(g.full, (HEIGHT * 2.2) / g.H); img.scale = img.width / g.full.width; pictures.set(g, img); } return img; };
   const diagonals = (g) => {
     if (!g.diagonal) return null;
     if (g.turned) return g.turned;
     const figs = need(reader.readLoose(g.diagonal, 'diagonal'), 'diagonal sheet of "' + g.name + '"').figures, raw = T.cutout(g.diagonal);
-    const flat = reader.arrange(raw, figs, g.r.V.front.y1 - g.r.V.front.y0 + 1), full = T.unline(flat.image, odd(g.r.U * 0.0065)), img = T.shrink(full, (HEIGHT * 2.2) / g.H), move = flat.base - g.r.base;
+    const flat = reader.arrange(raw, figs, g.r.V.front.y1 - g.r.V.front.y0 + 1), full = T.unline(flat.image, odd(g.r.U * 0.0065)), img = LOOK.flat ? (small(g), T.posterize(full, Math.min(1, (HEIGHT * 2) / g.H), g.tones)) : T.shrink(full, (HEIGHT * 2.2) / g.H), move = flat.base - g.r.base;
     img.scale = img.width / full.width;
     return (g.turned = [[45, 0], [135, 2], [225, 3], [315, 1]].map(([yaw, i]) => ({ img, yaw, full, flat: flat.image, box: flat.figures[i], row: (y) => y + move, edges: (y) => { let best = null; for (const q of T.runs(full, Math.round(y), flat.figures[i].x0 - 2, flat.figures[i].x1 + 2)) if (!best || q[1] - q[0] > best[1] - best[0]) best = q; return best || [flat.figures[i].x0, flat.figures[i].x0 + 1]; } })));
   };
@@ -286,19 +299,20 @@ function create(spec) {
   };
   const TILT = 12, UPRIGHT = 13; // the head leans in steps, so that it is not drawn anew in every frame; in a walk or a run it stays upright
   const faceOf = (g) => {
+    small(g);
     const list = faces(g), deep = ((list[1].region[2] - list[1].region[0]) / g.H) * 0.36, scale = HEIGHT / g.H, J = rig.joints.neck;
     return (bones, view, yaw) => {
       const b = bones[T.B.head], M = view.M, e = T.apply(M, T.add(T.apply(b.M, J), b.T)), up = T.apply(M, T.apply(b.M, [0, 1, 0])), to = T.apply(T.transpose(b.M), [M[6], M[7], M[8]]), seen = (-Math.atan2(to[0], to[2]) * 180) / Math.PI, off = (f) => Math.abs(((((seen - f.yaw) % 360) + 540) % 360) - 180);
       let f = list[0]; for (const o of list) if (off(o) < off(f)) f = o;
       if (off(f) > 26) return null;
       const lean = (Math.atan2(up[0], up[1]) * 180) / Math.PI, angle = Math.abs(lean) < UPRIGHT ? 0 : Math.round(lean / TILT) * TILT;
-      let im = f.small.get(angle); if (!im) f.small.set(angle, (im = T.miniature(f.img, f.region, { scale, angle, pivot: [f.x, f.y], inside: f.inside })));
+      let im = f.small.get(angle); if (!im) f.small.set(angle, (im = T.miniature(f.img, f.region, { scale, angle, pivot: [f.x, f.y], inside: f.inside, tones: g.tones })));
       const half = ((f.region[2] - f.region[0]) * scale) / 2, mid = im.pivot[0] + ((f.region[0] + f.region[2]) / 2 - f.x) * scale * Math.cos((angle * Math.PI) / 180);
       return { x: Math.round(view.x + e[0] * view.scale) - im.pivot[0], y: Math.round(view.y - (e[1] - deep * M[7] * 0.8) * view.scale) - im.pivot[1], // from above, the chin hides a part of the neck
         width: im.width, height: im.height, data: im.data, depth: (i, j) => e[2] + (M[7] * (im.pivot[1] - j)) / HEIGHT + deep * Math.sqrt(Math.max(0, 1 - ((i - mid) / half) ** 2)) };
     };
   };
-  const columns = Math.max(36, Math.ceil(HEIGHT * 0.6)), make = (g, kind, s) => {
+  const columns = Math.max(36, Math.ceil(HEIGHT * (LOOK.flat ? 1.2 : 0.6))), make = (g, kind, s) => {
     const S = kind.slice(-1), U = g.r.U, arm = kind[0] === 'a', leg = kind[0] === 'l', over = U * (arm ? 0.019 : 0.013);
     const shape = arm ? { front: g.front.arm(S, over), back: g.back.arm(S, over), side: g.armSide(S), round: 2.3, sides: { [S]: 1 } }
       : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden }
@@ -341,7 +355,8 @@ function create(spec) {
     const used = ((o && o.items) || []).map((n) => [n, pick(items, n, 'item')]), hip = used.filter((e) => e[1].kind === 'hip').map((e) => e[1]);
     for (const [n, e] of used) out['item:' + n] = once('item:' + n + ':' + hip.length, () => e.build(HEIGHT, { hip }));
     const w = used.find((e) => e[1].kind === 'weapon');
-    return { slots: out, parts: Object.values(out).flat(), weapon: w ? w[1] : null };
+    const inked = LOOK.flat ? once('tones:' + JSON.stringify(want) + used.map((e) => e[0]), () => T.tones([...new Map(SLOTS.map((k) => (small(sheetOf(want[k])), sheetOf(want[k]).tones)).concat(used.map((e) => e[1].object.tones)).flatMap((t) => t.colors).map((c) => [c.join(), c])).values()])) : null;
+    return { slots: out, parts: Object.values(out).flat(), weapon: w ? w[1] : null, tones: inked };
   };
 
   // room for the longest weapon in any direction; the sheets are cut to what is really used
@@ -349,10 +364,13 @@ function create(spec) {
   const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
   // the body without equipment says how high the ground is, so that a figure and its separate layers always lie in the same place
   const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
-  const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch) });
-  const look = (o) => Object.assign({ colors: 64, line: [22, 17, 20] }, o && o.style);
+  const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch), tones: d.tones });
+  const look = (o) => Object.assign({ colors: 64, line: [22, 17, 20] }, LOOK.style, o && o.style);
+  /** The finished picture of a frame, with its lines and only the colours of the palette. */
+  const done = (fr, style, pal) => { const im = T.limit(T.finish(fr, style), pal); return LOOK.flat ? T.tidy(im, fr) : im; };
   /** The colours of a figure. A third of them is for the head: a face is small, and alone it would lose its colours to the clothes. */
   const paletteOf = (d, pitch, style) => {
+    if (d.tones) return d.tones.colors.concat(style.line ? [style.line] : []);
     const all = [0, 45, 90, 180, 270].map((y) => { const fr = shoot(d, motions.STAND, y, pitch); return [T.finish(fr, { line: null }), fr.exact]; }), n = style.colors - 1, part = (want) => all.map(([im, exact]) => { const data = im.data.slice(); for (let q = 0; q < SIZE * SIZE; q++) if (!!(exact && exact[q]) !== want) data[q * 4 + 3] = 0; return { width: SIZE, height: SIZE, data }; });
     const head = T.palette(part(true), Math.round(n * 0.34));
     return head.concat(T.palette(part(false), n - head.length), style.line ? [style.line] : []);
@@ -364,7 +382,7 @@ function create(spec) {
   const still = (o) => {
     const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), d = dress(s.outfit), a = move(s.animation), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'), pitch = camera(s.view), style = look(s);
     const pose = s.pose ? Object.assign({}, motions.STAND, s.pose) : a.at(s.time, yaw);
-    return canvasOf(T.limit(T.finish(shoot(d, pose, yaw, pitch), style), paletteOf(d, pitch, style)));
+    return canvasOf(done(shoot(d, pose, yaw, pitch), style, paletteOf(d, pitch, style)));
   };
 
   /** Effects at a time of the movement, on a picture of the same size; what the figure covers is already left out. */
@@ -444,9 +462,15 @@ function create(spec) {
     for (const a of p.anims) p.yaws.forEach((yaw) => {
       const body = { file: name + '_' + a.name + '.png', animation: a.name, frames: [] }, extra = { file: name + '_' + a.name + '_fx.png', animation: a.name, frames: [] }, fx1 = p.s.effects && a.effects;
       list.push(body); if (fx1) list.push(extra);
-      for (const t of a.times) { const fr = shoot(d, a.at(t, yaw), yaw, p.pitch); body.frames.push(trim(T.limit(T.finish(fr, p.style), pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
+      for (const t of a.times) { const fr = shoot(d, a.at(t, yaw), yaw, p.pitch); body.frames.push(trim(done(fr, p.style, pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
     });
     const made = assemble(list, p), info = manifest(p, made, { name, outfit: p.s.outfit || {} });
+    // when and where the blow lands, from the anchor, in each direction: the place for an effect of the game
+    for (const a of p.anims) if (a.event) {
+      const { time, at } = a.event, W = d.weapon, J = rig.joints.wrist, right = at !== 'hand.L', palm = [J[0] * (right ? -1 : 1), J[1] - 0.045 * rig.unit, J[2]], spot = at === 'weapon' && W ? W.heel.map((v, e) => lerp(v, W.tip[e], 0.7)) : palm;
+      const points = Object.fromEntries(p.dirs.map((dir, i) => { const q = T.place(d.parts, { rig, pose: a.at(time, p.yaws[i]), yaw: p.yaws[i], pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }).point(right ? 'hand.R' : 'hand.L', spot); return [dir, [Math.round(q[0] - SIZE / 2), Math.round(q[1] - GROUND)]]; }));
+      info.animations[a.name].event = { frame: a.times.reduce((best, t, i) => (Math.abs(t - time) < Math.abs(a.times[best] - time) ? i : best), 0), points };
+    }
     for (const a of p.anims) { info.animations[a.name].file = name + '_' + a.name + '.png'; if (made.files[name + '_' + a.name + '_fx.png']) info.animations[a.name].effects = name + '_' + a.name + '_fx.png'; }
     return { files: made.files, manifest: info, warnings: made.warnings };
   };
@@ -460,7 +484,7 @@ function create(spec) {
     const p = plan(o, ['sets', 'items']), name = p.s.name ? p.s.name + '_' : '', names = ['body'].concat((p.s.sets || Object.keys(sheets)).filter((n) => n !== 'body')), things = p.s.items || Object.keys(items), list = [], info = {};
     names.forEach(sheetOf); things.forEach((n) => pick(items, n, 'item'));
     const nude = dress({}), others = (slot) => Object.entries(nude.slots).filter(([k]) => k !== slot).flatMap((e) => e[1]), half = Math.max(8, p.style.colors >> 1);
-    const layer = (id, slot, outfit, key) => ({ id, slot, mine: dress(outfit).slots[key], rows: {} });
+    const layer = (id, slot, outfit, key) => { const d = dress(outfit); return { id, slot, mine: d.slots[key], tones: d.tones, pal: d.tones ? paletteOf(d, p.pitch, p.style) : null }; };
     // where the gloves and the boots begin depends on the sleeves and the trousers; a layer ends where its own set does
     const all = names.flatMap((n) => SLOTS.map((k) => layer(k + '_' + n, k, n === 'body' ? {} : { [k]: n, ...(k === 'chest' ? { gloves: n } : k === 'legs' ? { boots: n } : {}) }, k)));
     for (const n of things) all.push(layer('item_' + n, items[n].kind, { items: [n] }, 'item:' + n));
@@ -471,7 +495,7 @@ function create(spec) {
       for (const L of all) {
         const base = rest(L.slot), parts = base.concat(L.mine), n = base.length;
         if (!under.has(L.slot)) under.set(L.slot, { parts: n, saved: null });
-        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot) }), im = T.finish(fr, style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
+        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot), tones: L.tones }), im = L.tones ? done(fr, style, L.pal) : T.finish(fr, style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
         for (let y = B[1]; y <= B[3]; y++) for (let x = B[0]; x <= B[2]; x++) {
           const q = y * SIZE + x;
           if (D[q * 4 + 3] && !(fr.group[q] >= 0 ? own1(q) : (x > 0 && own1(q - 1)) || (x < SIZE - 1 && own1(q + 1)) || (y > 0 && own1(q - SIZE)) || (y < SIZE - 1 && own1(q + SIZE)))) D[q * 4 + 3] = 0;
@@ -480,12 +504,14 @@ function create(spec) {
       }
     };
     const seen = new Map(all.map((L) => [L, []]));
-    for (const yaw of [0, 90, 180, 270]) poses(motions.STAND, yaw, { line: null }, (L, im) => seen.get(L).push(im));
-    for (const L of all) L.pal = T.palette(seen.get(L), half).concat(p.style.line ? [p.style.line] : []);
+    if (!LOOK.flat) {
+      for (const yaw of [0, 90, 180, 270]) poses(motions.STAND, yaw, { line: null }, (L, im) => seen.get(L).push(im));
+      for (const L of all) L.pal = T.palette(seen.get(L), half).concat(p.style.line ? [p.style.line] : []);
+    }
     seen.clear();
     for (const a of p.anims) p.yaws.forEach((yaw) => {
       const row = new Map(all.map((L) => { const e = { file: name + L.id + '_' + a.name + '.png', animation: a.name, frames: [] }; return [L, e]; }));
-      for (const t of a.times) poses(a.at(t, yaw), yaw, p.style, (L, im) => row.get(L).frames.push(trim(L.pal.length ? T.limit(im, L.pal) : im)));
+      for (const t of a.times) poses(a.at(t, yaw), yaw, p.style, (L, im) => row.get(L).frames.push(trim(!L.tones && L.pal.length ? T.limit(im, L.pal) : im)));
       for (const e of row.values()) list.push(e);
     });
     const made = assemble(list, p);
@@ -500,5 +526,5 @@ function create(spec) {
     headAt: (o) => { const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'); return T.place(dress(s.outfit).parts, { rig, pose: move(s.animation).at(s.time, yaw), yaw, pitch: camera(s.view), height: HEIGHT, size: SIZE, ground: GROUND }).point('head', [0, (rig.joints.neck[1] + 1) / 2, 0]); } };
 }
 
-return { create, check, prompts, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };
+return { create, check, prompts, LOOKS, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };
 });

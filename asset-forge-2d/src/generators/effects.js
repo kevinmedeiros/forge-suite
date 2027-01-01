@@ -20,6 +20,15 @@ const RAMPS = {
   blood: ['#4a0d12', '#9a1a1f', '#d8443c'],
   dust: ['#857862', '#a5977d', '#c2b598', '#dcd2b8'],
   snow: ['#8597ad', '#b8c8d8', '#e4edf4', '#ffffff'],
+  fire: ['#6b1414', '#c2300f', '#f5761a', '#ffc13d', '#fff3b0', '#ffffff'],
+  blast: ['#2a2230', '#4b3d48', '#8c2415', '#e2560f', '#ffa51f', '#ffe27a', '#fffdf0'],
+  ice: ['#123a66', '#2f7fc2', '#5cc0ea', '#a9e8fb', '#ffffff'],
+  storm: ['#3b1f8f', '#6a5cf0', '#8fd0ff', '#e8fbff', '#ffffff'],
+  holy: ['#a8641a', '#f0b43a', '#ffe68a', '#fffbe0', '#ffffff'],
+  shadow: ['#1d0f2e', '#4a1f73', '#8a3cc2', '#d48cf5', '#fbeaff'],
+  nature: ['#0f5238', '#1fa35a', '#6fe07a', '#d6ffb0', '#ffffff'],
+  water: ['#0f3f73', '#1c78c0', '#45b5ea', '#b5f0ff', '#ffffff'],
+  rose: ['#5e0f2e', '#b81f4f', '#f2567f', '#ffb0c4', '#fff0f4'],
 };
 function rampOf(colors) {
   const list = typeof colors === 'string' ? RAMPS[colors] : colors;
@@ -79,7 +88,7 @@ function grain(seed) {
 }
 const random = (seed) => { const r = createRng(seed); return typeof r === 'function' ? r : () => r.next(); };
 
-const ready = (opts, rest) => { const o = Object.assign({ size: 96, seed: 1, colors: 'steel' }, rest, opts); o.ramp = rampOf(o.colors); if (!(o.size >= 8) || !(o.frames >= 1)) throw new Error('An effect needs size >= 8 and frames >= 1'); return o; };
+const ready = (opts, rest) => { const o = Object.assign({ size: 96, seed: 1, colors: 'steel' }, rest), have = Object.keys(o), odd = Object.keys(opts || {}).filter((k) => !have.includes(k)); if (odd.length) throw new Error('Unknown option: ' + odd.join(', ') + ' (have ' + have.join(', ') + ')'); Object.assign(o, opts); o.ramp = rampOf(o.colors); if (!(o.size >= 8) || !(o.frames >= 1)) throw new Error('An effect needs size >= 8 and frames >= 1'); return o; };
 const each = (o, draw, paint) => { const list = []; for (let f = 0; f < o.frames; f++) { const F = new Field(o.size, o.size, 2); draw(F, o.frames > 1 ? f / (o.frames - 1) : 0, f); list.push(F.paint(o.ramp, paint)); } return result(list, o.ms); };
 
 /** Frames of an effect, with the row of frames ready to save. */
@@ -213,5 +222,5 @@ function effect(name, opts) {
   return EFFECTS[name](opts);
 }
 
-return { impact, dust, flame, shockwave, trail, pierce, effect, result, Field, EFFECTS, RAMPS };
+return { impact, dust, flame, shockwave, trail, pierce, effect, result, Field, EFFECTS, RAMPS, rampOf, grain, random, smooth };
 });

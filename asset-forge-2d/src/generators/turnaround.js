@@ -26,16 +26,19 @@ function along(points, y) {
 
 // ---------- the sheet ----------
 
-/** Remove a flat green background: { width, height, data: RGBA } with clean edges. */
+/** Remove a flat green background: { width, height, data: RGBA } with clean edges. Green inside the drawing (eyes, clothes) stays. */
 function cutout(img) {
-  const { width, height } = img, src = img.data, data = new Uint8ClampedArray(src.length);
-  for (let i = 0; i < src.length; i += 4) {
-    const r = src[i], g = src[i + 1], b = src[i + 2], top = Math.max(r, b), green = g - top;
-    // full green is background; a little green at the edge is the background showing through
-    const a = src[i + 3] * (1 - clamp((green - 24) / 110, 0, 1));
-    data[i] = r; data[i + 1] = Math.min(g, top); data[i + 2] = b; data[i + 3] = a;
+  const { width: W, height: H } = img, src = img.data, data = new Uint8ClampedArray(src), reach = Math.max(2, Math.round(H * 0.0032)), far = new Uint8Array(W * H), key = (i) => src[i + 1] - Math.max(src[i], src[i + 2]);
+  for (let q = 0; q < far.length; q++) far[q] = src[q * 4 + 3] < 8 || key(q * 4) >= 134 ? 0 : 255;
+  for (let y = 0, q = 0; y < H; y++) for (let x = 0; x < W; x++, q++) if (far[q]) far[q] = Math.min(far[q], (x ? far[q - 1] : 254) + 1, (y ? far[q - W] : 254) + 1);
+  for (let y = H - 1, q = W * H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--, q--) if (far[q]) far[q] = Math.min(far[q], (x < W - 1 ? far[q + 1] : 254) + 1, (y < H - 1 ? far[q + W] : 254) + 1);
+  for (let q = 0; q < far.length; q++) {
+    if (far[q] > reach) continue;
+    // full green is background; a little green beside it is the background showing through
+    const i = q * 4, green = key(i);
+    data[i + 1] = Math.min(src[i + 1], Math.max(src[i], src[i + 2])); data[i + 3] = src[i + 3] * (1 - clamp((green - 24) / 110, 0, 1));
   }
-  return { width, height, data };
+  return { width: W, height: H, data };
 }
 
 /**
@@ -71,6 +74,7 @@ function unline(img, width) {
 /** Bilinear colour of a cutout at (x, y) into out[0..3], without the colour of transparent pixels. */
 function sample(img, x, y, out) {
   const { width: W, height: H, data: d } = img;
+  if (img.crisp) { const k = (clamp(Math.floor(y), 0, H - 1) * W + clamp(Math.floor(x), 0, W - 1)) * 4; for (let e = 0; e < 4; e++) out[e] = d[k + e]; out[3] = out[3] < 128 ? 0 : 1; return; }
   x = clamp(x - 0.5, 0, W - 1.001); y = clamp(y - 0.5, 0, H - 1.001);
   const x0 = x | 0, y0 = y | 0, fx = x - x0, fy = y - y0;
   let r = 0, g = 0, b = 0, a = 0;
@@ -114,6 +118,49 @@ function shrink(img, scale) {
   return img;
 }
 
+/** The colour of a list that is the most like a colour. Squares, with more weight on green, as the eye sees it. */
+function closest(colors, r, g, b) { let at = 0, best = Infinity; for (let i = 0; i < colors.length; i++) { const c = colors[i], e = 2 * (c[0] - r) ** 2 + 4 * (c[1] - g) ** 2 + 3 * (c[2] - b) ** 2; if (e < best) { best = e; at = i; } } return at; }
+const luma = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+
+/**
+ * Flat tones, as a pixel artist works: every colour of a drawing becomes one of a few, and a small pixel takes the tone that wins in its area
+ * and never a mixture of two. of(r, g, b) is the number of the tone; vote(numbers, n, weights) the winner. lines: a dark line and a small light count for more.
+ */
+function tones(colors, shown, lines) {
+  const known = new Map(), L = colors.map(luma), sorted = L.slice().sort((a, b) => a - b), low = Math.min(70, sorted[sorted.length >> 2]), high = Math.max(215, sorted[Math.floor(sorted.length * 0.9)]), weight = L.map((l) => (!lines ? 1 : l <= low ? 1.5 : l >= high ? 1.35 : 1)), count = new Float32Array(colors.length);
+  const of = (r, g, b) => { const k = (Math.round(r) << 16) | (Math.round(g) << 8) | Math.round(b); let v = known.get(k); if (v === undefined) known.set(k, (v = closest(colors, r, g, b))); return v; };
+  const far = colors.map((a) => Float32Array.from(colors, (b) => Math.sqrt(2 * (a[0] - b[0]) ** 2 + 4 * (a[1] - b[1]) ** 2 + 3 * (a[2] - b[2]) ** 2))), seen = [];
+  const vote = (list, n, special) => {
+    seen.length = 0;
+    for (let i = 0; i < n; i++) { const t = list[i]; if (!count[t]) seen.push(t); count[t] += special ? special[i] : weight[t]; }
+    let best = seen[0], top = Infinity;
+    // the tone that is nearest to all the others: in a rough place the middle tone, and not the dirt; at an edge the larger side
+    if (seen.length > 1) for (const t of seen) { let s = 0; for (const o of seen) s += count[o] * far[t][o]; if (s < top - 1e-6) { top = s; best = t; } }
+    for (const t of seen) count[t] = 0;
+    return best;
+  };
+  return { colors: shown || colors, of, vote };
+}
+
+/** A colour with more contrast and more saturation. k: 0 changes nothing, 1 is a lot. */
+function vivid(c, k) {
+  const l = luma(c) / 255, want = lerp(l, l * l * (3 - 2 * l), k), f = l ? want / l : 1;
+  return [0, 1, 2].map((i) => Math.round(clamp(want * 255 + (c[i] * f - want * 255) * (1 + 0.35 * k), 0, 255)));
+}
+
+/** A smaller drawing with only those tones. */
+function posterize(img, scale, T) {
+  const W = Math.max(1, Math.round(img.width * scale)), H = Math.max(1, Math.round(img.height * scale)), d = img.data, out = new Uint8ClampedArray(W * H * 4), list = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const x0 = Math.floor((x * img.width) / W), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * img.width) / W)), y0 = Math.floor((y * img.height) / H), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * img.height) / H));
+    let n = 0;
+    for (let j = y0; j < y1; j++) for (let i = x0; i < x1; i++) { const k = (j * img.width + i) * 4; if (d[k + 3] >= 128) list[n++] = T.of(d[k], d[k + 1], d[k + 2]); }
+    if (n * 2 < (x1 - x0) * (y1 - y0)) continue;
+    const o = (y * W + x) * 4; out.set(T.colors[T.vote(list, n)], o); out[o + 3] = 255;
+  }
+  return { width: W, height: H, data: out, crisp: true };
+}
+
 /**
  * Small picture of a part of a drawing, for the places where every pixel counts (a face). box: [x0, y0, x1, y1] of the drawing that is kept;
  * inside(x, y) leaves out what is not wanted. o: { scale, angle, pivot: [x, y] } - angle turns the drawing around the pivot, which falls in the middle
@@ -123,7 +170,7 @@ function shrink(img, scale) {
 function miniature(img, box, o) {
   const k = o.scale, a = ((o.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), [px, py] = o.pivot, corners = [[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]].map(([x, y]) => [((x - px) * c - (y - py) * s) * k, ((x - px) * s + (y - py) * c) * k]);
   const x0 = Math.floor(Math.min(...corners.map((p) => p[0]))) - 1, y0 = Math.floor(Math.min(...corners.map((p) => p[1]))) - 1, W = Math.ceil(Math.max(...corners.map((p) => p[0]))) + 2 - x0, H = Math.ceil(Math.max(...corners.map((p) => p[1]))) + 2 - y0;
-  const n = Math.max(3, Math.ceil(1.25 / k)), d = img.data, mean = new Float32Array(W * H * 4), out = new Uint8ClampedArray(W * H * 4), cells = [];
+  const n = Math.max(3, Math.ceil(1.25 / k)), P = o.tones, votes = [], special = [], d = img.data, mean = new Float32Array(W * H * 4), out = new Uint8ClampedArray(W * H * 4), cells = [];
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const list = [], q = y * W + x; let R = 0, G = 0, B = 0, A = 0;
     for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -141,6 +188,7 @@ function miniature(img, box, o) {
     // what the neighbourhood looks like
     const g = [0, 0, 0, 0]; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const X = x + i, Y = y + j; if (X < 0 || Y < 0 || X >= W || Y >= H) continue; const e = (Y * W + X) * 4, w = mean[e + 3] * (i || j ? 1 : 2) * (i && j ? 0.5 : 1); for (let m = 0; m < 3; m++) g[m] += mean[e + m] * w; g[3] += w; }
     const list = cells[q], sum = [0, 0, 0, 0];
+    if (P) { for (let i = 0; i < list.length; i += 3) { votes[i / 3] = P.of(list[i], list[i + 1], list[i + 2]); special[i / 3] = 0.12 + Math.hypot(list[i] - g[0] / g[3], list[i + 1] - g[1] / g[3], list[i + 2] - g[2] / g[3]) / 255; } out.set(P.colors[P.vote(votes, list.length / 3, special)], q * 4); out[q * 4 + 3] = 255; continue; }
     for (let i = 0; i < list.length; i += 3) { const w = 0.06 + Math.hypot(list[i] - g[0] / g[3], list[i + 1] - g[1] / g[3], list[i + 2] - g[2] / g[3]) / 255; for (let m = 0; m < 3; m++) sum[m] += list[i + m] * w; sum[3] += w; }
     for (let m = 0; m < 3; m++) out[q * 4 + m] = sum[m] / sum[3]; out[q * 4 + 3] = 255;
   }
@@ -422,6 +470,7 @@ function raster(buf, mesh, pts, view, id, bias, light) {
       if (z <= buf.depth[o]) continue;
       if (w0 * color[a * 4 + 3] + w1 * color[b * 4 + 3] + w2 * color[c * 4 + 3] < 0.5) continue;
       buf.depth[o] = z; buf.id[o] = id;
+      if (view.crisp) { const v = (w0 >= w1 && w0 >= w2 ? a : w1 >= w2 ? b : c) * 4; for (let k = 0; k < 3; k++) buf.rgb[o * 3 + k] = color[v + k] * shade; continue; } // one tone, never a mixture
       for (let k = 0; k < 3; k++) buf.rgb[o * 3 + k] = (w0 * color[a * 4 + k] + w1 * color[b * 4 + k] + w2 * color[c * 4 + k]) * shade;
     }
   };
@@ -443,6 +492,8 @@ function paintFor(mesh, yaw) {
 
 const LIGHT = [-0.35, 0.8, 0.5];
 const light = (nx, ny, nz) => 0.9 + 0.17 * (nx * LIGHT[0] + ny * LIGHT[1] + nz * LIGHT[2]);
+/** The same light in two steps: lit or in the shadow. */
+const steps = (nx, ny, nz) => (light(nx, ny, nz) < 0.875 ? 0.74 : 1);
 
 /**
  * Where a figure is in the frame: the bones, the points of the parts, and the camera with the feet on the ground.
@@ -493,14 +544,14 @@ function boxOf(placed, size) {
  * nothing passes in front of it (fr.exact marks them).
  */
 function frame(parts, o) {
-  const { rig, size } = o, ss = o.ss || 3, pose = o.pose, placed = place(parts, o), { bones, pts, yaw, view, point } = placed, buf = frame.buf && frame.buf.W === size * ss && frame.buf.ss === ss ? frame.buf : (frame.buf = buffer(size, ss)), U = o.under, first = U ? U.parts : 0, all = boxOf(placed, size), box = U ? boxOf({ pts: pts.slice(first), view }, size) : all;
+  const { rig, size, tones: P } = o, ss = o.ss || 3, list = [], pose = o.pose, placed = place(parts, o), { bones, pts, yaw, view, point } = placed, buf = frame.buf && frame.buf.W === size * ss && frame.buf.ss === ss ? frame.buf : (frame.buf = buffer(size, ss)), U = o.under, first = U ? U.parts : 0, all = boxOf(placed, size), box = U ? boxOf({ pts: pts.slice(first), view }, size) : all;
   if (buf.used) wipeBox(buf, buf.used);
   buf.used = all;
   const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, view, yaw) : null)), draw = (p, i) => {
     if (stamps[i]) return;
     // the part may be turned from the rest of the figure: the paint follows what the camera sees of it
     const R = bones[B[p.bone || 'hips']].M, own = (Math.atan2(R[2], R[8]) * 180) / Math.PI;
-    raster(buf, p.mesh, pts[i], Object.assign({ paint: Math.abs(pose.pitch || 0) > 25 ? 2 : paintFor(p.mesh, yaw + own) }, view), i, typeof p.bias === 'function' ? p.bias(yaw + own) : p.bias || 0, light);
+    raster(buf, p.mesh, pts[i], Object.assign({ paint: Math.abs(pose.pitch || 0) > 25 ? 2 : paintFor(p.mesh, yaw + own), crisp: !!P }, view), i, typeof p.bias === 'function' ? p.bias(yaw + own) : p.bias || 0, P ? steps : light);
   };
   if (U && U.saved) paste(buf, U.saved); else { for (let i = 0; i < first; i++) draw(parts[i], i); if (U) U.saved = snapshot(buf, boxOf({ pts: pts.slice(0, first), view }, size)); }
   for (let i = first; i < parts.length; i++) draw(parts[i], i);
@@ -514,6 +565,7 @@ function frame(parts, o) {
     const q = y * size + x;
     let R = 0, G = 0, L = 0, z = 0, m = 0, front = -Infinity;
     for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id < 0 || parts[id].group !== best) continue; m++; if (buf.depth[k] > front) { front = buf.depth[k]; owner[q] = id; } R += buf.rgb[k * 3]; G += buf.rgb[k * 3 + 1]; L += buf.rgb[k * 3 + 2]; z += buf.depth[k]; }
+    if (P) { m = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id >= 0 && parts[id].group === best) list[m++] = P.of(buf.rgb[k * 3], buf.rgb[k * 3 + 1], buf.rgb[k * 3 + 2]); } const c = P.colors[P.vote(list, m)]; R = c[0] * m; G = c[1] * m; L = c[2] * m; }
     rgb[q * 3] = R / m; rgb[q * 3 + 1] = G / m; rgb[q * 3 + 2] = L / m; group[q] = best; depth[q] = z / m;
   }
   let exact = null;
@@ -535,7 +587,7 @@ function frame(parts, o) {
 
 /** Finish of a sprite: sharper paint, a dark edge where a part passes in front of another, and the line around the figure. */
 function finish(fr, o) {
-  const { rgb, group, depth, size } = fr, opt = Object.assign({ sharp: 0.7, line: [22, 17, 20], gap: 0.035, inner: 0.5 }, o), out = new Uint8ClampedArray(size * size * 4);
+  const { rgb, group, depth, size } = fr, opt = Object.assign({ sharp: 0.7, line: [22, 17, 20], gap: 0.035, inner: 0.5, seams: false }, o), out = new Uint8ClampedArray(size * size * 4);
   const SIDE = [[-1, 0], [1, 0], [0, -1], [0, 1]], full = fr.box || [0, 0, size - 1, size - 1];
   for (let y = full[1]; y <= full[3]; y++) for (let x = full[0]; x <= full[2]; x++) {
     const q = y * size + x;
@@ -543,14 +595,15 @@ function finish(fr, o) {
       if (opt.line && SIDE.some(([i, j]) => x + i >= 0 && x + i < size && y + j >= 0 && y + j < size && group[q + j * size + i] >= 0)) out.set([...opt.line, 255], q * 4);
       continue;
     }
-    let n = 0, R = 0, G = 0, L = 0, shade = 1;
+    let n = 0, R = 0, G = 0, L = 0, shade = 1, seam = false;
     for (const [i, j] of SIDE) {
       const X = x + i, Y = y + j, p = q + j * size + i;
       if (X < 0 || Y < 0 || X >= size || Y >= size || group[p] < 0) continue;
-      if (group[p] !== group[q] && depth[p] - depth[q] > opt.gap) shade = opt.inner;
+      if (group[p] !== group[q] && depth[p] - depth[q] > opt.gap) { shade = opt.inner; seam = true; }
       if (Math.abs(depth[p] - depth[q]) > opt.gap) continue;
       n++; R += rgb[p * 3]; G += rgb[p * 3 + 1]; L += rgb[p * 3 + 2];
     }
+    if (seam && opt.seams && opt.line) { out.set([...opt.line, 255], q * 4); continue; }
     const k = n && !(fr.exact && fr.exact[q]) ? opt.sharp : 0, f = (i, sum) => (rgb[q * 3 + i] + (n ? (rgb[q * 3 + i] - sum / n) * k : 0)) * shade;
     out[q * 4] = f(0, R); out[q * 4 + 1] = f(1, G); out[q * 4 + 2] = f(2, L); out[q * 4 + 3] = 255;
   }
@@ -558,19 +611,44 @@ function finish(fr, o) {
 }
 
 /** The n colours that describe a list of sprites best (k-means, always the same result). */
-function palette(images, n) {
+function palette(images, n, gap) {
   const box = new Map();
   for (const im of images) { const d = im.data; for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { const k = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3), e = box.get(k); if (e) { e[0] += d[i]; e[1] += d[i + 1]; e[2] += d[i + 2]; e[3]++; } else box.set(k, [d[i], d[i + 1], d[i + 2], 1]); } }
   const pts = [...box.values()].map((e) => [e[0] / e[3], e[1] / e[3], e[2] / e[3], Math.sqrt(e[3])]).sort((a, b) => b[3] - a[3] || a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-  if (pts.length <= n) return pts.map((p) => p.slice(0, 3));
-  const dist = (a, b) => 2 * (a[0] - b[0]) ** 2 + 4 * (a[1] - b[1]) ** 2 + 3 * (a[2] - b[2]) ** 2, near = pts.map(() => Infinity), mid = [pts[0].slice(0, 3)];
+  const dist = (a, b) => 2 * (a[0] - b[0]) ** 2 + 4 * (a[1] - b[1]) ** 2 + 3 * (a[2] - b[2]) ** 2;
+  /** Tones nearer than the gap become one: a shaded material keeps a few clear steps. Another hue is another material, so it counts for more than light. */
+  const apart = (a, b) => { const l = luma(a) - luma(b); return 9 * l * l + 22 * ((a[0] - b[0] - l) ** 2 + (a[1] - b[1] - l) ** 2 + (a[2] - b[2] - l) ** 2); }, join = (list) => {
+    for (;;) {
+      let a = -1, b = -1, d = gap * gap;
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) { const e = apart(list[i], list[j]); if (e < d) { d = e; a = i; b = j; } }
+      if (a < 0) return list;
+      const p = list[a], q = list[b], w = p[3] + q[3]; list[a] = [0, 1, 2].map((e) => (p[e] * p[3] + q[e] * q[3]) / w).concat(w); list.splice(b, 1);
+    }
+  };
+  if (pts.length <= n) return (gap ? join(pts) : pts).map((p) => p.slice(0, 3).map(gap ? Math.round : Number));
+  const near = pts.map(() => Infinity), mid = [pts[0].slice(0, 3)]; let weight = null;
   while (mid.length < n) { const last = mid[mid.length - 1]; let best = 0, at = 0; pts.forEach((p, i) => { near[i] = Math.min(near[i], dist(p, last)); const w = near[i] * p[3]; if (w > best) { best = w; at = i; } }); mid.push(pts[at].slice(0, 3)); }
   for (let t = 0; t < 12; t++) {
     const sum = mid.map(() => [0, 0, 0, 0]);
     for (const p of pts) { let b = 0, bd = Infinity; for (let i = 0; i < n; i++) { const e = dist(p, mid[i]); if (e < bd) { bd = e; b = i; } } const q = sum[b]; q[0] += p[0] * p[3]; q[1] += p[1] * p[3]; q[2] += p[2] * p[3]; q[3] += p[3]; }
     sum.forEach((q, i) => { if (q[3]) mid[i] = [q[0] / q[3], q[1] / q[3], q[2] / q[3]]; });
+    weight = sum;
   }
-  return mid.map((c) => c.map(Math.round));
+  return (gap ? join(mid.map((c, i) => c.concat(Math.max(1e-6, weight[i][3])))).map((c) => c.slice(0, 3)) : mid).map((c) => c.map(Math.round));
+}
+
+/** Single pixels of another tone inside a part, which look like dirt, take the tone around them. The face stays as it is. */
+function tidy(img, fr) {
+  const d = img.data, W = img.width, b = img.box, old = d.slice(), key = (q) => (old[q * 4] << 16) | (old[q * 4 + 1] << 8) | old[q * 4 + 2];
+  for (let y = Math.max(1, b[1]); y <= Math.min(img.height - 2, b[3]); y++) for (let x = Math.max(1, b[0]); x <= Math.min(W - 2, b[2]); x++) {
+    const q = y * W + x;
+    if (!old[q * 4 + 3] || fr.group[q] < 0 || (fr.exact && fr.exact[q])) continue;
+    const near = [q - 1, q + 1, q - W, q + W].filter((p) => old[p * 4 + 3] && fr.group[p] === fr.group[q]), mine = key(q), all = near.map(key);
+    if (near.length < 3 || all.includes(mine)) continue;
+    const p = near.find((_, i) => all.indexOf(all[i]) !== i); // a tone that two neighbours share
+    if (p !== undefined) for (let e = 0; e < 3; e++) d[q * 4 + e] = old[p * 4 + e];
+  }
+  return img;
 }
 
 /** Paint a sprite with the colours of a palette only. */
@@ -606,5 +684,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, unline, sample, runs, along, shrink, miniature, B, tube, plate, attach, bend, posed, toward, buffer, wipe, boxOf, raster, project, place, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, B, tube, plate, attach, bend, posed, toward, buffer, wipe, boxOf, raster, project, place, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });

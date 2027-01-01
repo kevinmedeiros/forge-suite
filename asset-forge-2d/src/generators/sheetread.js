@@ -270,13 +270,46 @@ function read(image, opts) {
   axis.right = sum - axis.left;
   const J = { top, elbow, wrist, hand };
   // expected arm in the profile: where the arm of a relaxed pose hangs, with the thickness that the front view shows
-  const armPrior = (v) => {
-    const s = look[v], line = [[J.top - U * 0.02, -0.036], [J.elbow, -0.052], [lerp(J.elbow, J.wrist, 0.5), -0.030], [J.wrist, -0.002], [J.hand, 0.018]];
-    return (y) => { const c = axis[v] + s * along(line, y) * U, d = (thick(y) * 0.5 + U * 0.010) * lerp(1, 0.92, smooth(J.elbow, J.wrist, y)); return [c - s * d, c + s * d]; }; // [back, front]
+  const armPrior = (v, e, h, w) => { // e, h: how far the elbow and the hand are from that place; w: thickness of the hand
+    const s = look[v], line = [[J.top - U * 0.02, -0.036], [J.elbow, -0.052 + e], [lerp(J.elbow, J.wrist, 0.5), -0.030 + (e + h) / 2], [J.wrist, -0.002 + h], [J.hand, 0.018 + h]];
+    return (y) => { const c = axis[v] + s * along(line, y) * U, d = (thick(y) * 0.5 + U * 0.010) * lerp(1, 0.92 * w, smooth(J.elbow, J.wrist, y)); return [c - s * d, c + s * d]; }; // [back, front]
   };
+  /**
+   * The place of the arm in this drawing. In the front and in the back view nothing lies behind the arm, so its colours in each row are known:
+   * in the profile the arm is where those colours are, with a line at its two edges. Both profiles show the same arm.
+   */
+  const pose = (() => {
+    const px = (x, y) => (Math.round(y) * W2 + Math.round(x)) * 4, ys = [], d = img.data, NX = 48, span = U * 0.24, maps = { left: [], right: [] };
+    for (let y = lerp(J.top, J.elbow, 0.4); y < J.hand - U * 0.012; y += U * 0.011) ys.push(y);
+    for (const y of ys) {
+      const inks = [];
+      for (const dy of [-0.016, -0.008, 0, 0.008, 0.016]) for (const m of [front, back]) for (const k of [-0.32, -0.16, 0, 0.16, 0.32]) for (const s of [-1, 1]) { const Y = clamp(y + dy * U, J.top, J.hand - U * 0.01), i = px(m + s * (centre(Y) + k * thick(Y)), Y); if (d[i + 3] > 200 && d[i] + d[i + 1] + d[i + 2] > 110) inks.push(i); }
+      for (const v of ['left', 'right']) {
+        const own = new Float32Array(NX), line = new Float32Array(NX);
+        for (let j = 0; j < NX; j++) {
+          const x = axis[v] + look[v] * (j / (NX - 1) - 0.5) * 2 * span, i = px(x, y);
+          let best = 1e9; if (d[i + 3] > 128) for (const q of inks) { const e = Math.abs(d[i] - d[q]) + Math.abs(d[i + 1] - d[q + 1]) + Math.abs(d[i + 2] - d[q + 2]); if (e < best) best = e; }
+          own[j] = d[i + 3] > 128 ? 1 - smooth(24, 90, best) : -0.5;
+          for (let q = -3; q <= 3; q++) line[j] = Math.max(line[j], inkAt(v, x + q * U * 0.0026, y));
+        }
+        maps[v].push([own, line]);
+      }
+    }
+    const score = (e, h, w) => {
+      let sum = 0;
+      for (const v of ['left', 'right']) {
+        const g = armPrior(v, e, h, w), at = (x) => clamp(Math.round(((look[v] * (x - axis[v])) / span / 2 + 0.5) * (NX - 1)), 0, NX - 1);
+        ys.forEach((y, n) => { const [a, b] = g(y).map(at), [own, line] = maps[v][n], near1 = Math.max(2, Math.round((b - a) * 0.3)); let i = 0, o = 0, m = 0; for (let j = a + 1; j < b; j++) i += own[j]; for (let j = 1; j <= near1; j++) for (const q of [a - j, b + j]) if (q >= 0 && q < NX) { o += Math.max(0, own[q]); m++; } sum += i / Math.max(1, b - a - 1) - (0.6 * o) / (m || 1) + 0.35 * (line[a] + line[b]); });
+      }
+      return sum / (2 * ys.length);
+    };
+    const still = score(0, 0, 1); let best = [0, 0, 1], top1 = still + 0.08; // the usual place has the hand in front of the hip: an arm can hang straighter, and a small gain is not enough to believe it
+    for (let e = -0.02; e < 0.021; e += 0.01) for (let h = -0.11; h < 0.001; h += 0.01) for (const w of [1, 1.15]) { const s = score(e, h, w) - (Math.abs(e) + Math.abs(h)) * 0.5 - (w - 1) * 0.2; if (s > top1) { top1 = s; best = [e, h, w]; } }
+    return Object.assign(best, { gain: top1 - still, still });
+  })();
   const armLines = {};
   for (const v of ['left', 'right']) {
-    const g = armPrior(v), y0 = J.top - U * 0.01, y1 = J.hand - U * 0.006, sides = [0, 1].map((i) => follow(v, y0, y1, (y) => g(y)[i], U * 0.03, 0.5));
+    const g = armPrior(v, ...pose), y0 = J.top - U * 0.01, y1 = J.hand - U * 0.006, sides = [0, 1].map((i) => follow(v, y0, y1, (y) => g(y)[i], U * 0.03, 0.5));
     const use = sides.map((q, i) => (q.found > 0.25 ? q.points : q.points.map(([y]) => [y, g(y)[i]])));
     const calm = (l, i) => mean([-6, -4, -2, 0, 2, 4, 6].map((d) => l[clamp(i + d, 0, l.length - 1)][1]));
     armLines[v] = use[0].map(([y], i) => { const a = calm(use[0], i), b = calm(use[1], i); return [y, Math.min(a, b), Math.max(a, b)]; });
@@ -295,7 +328,7 @@ function read(image, opts) {
     for (let i = 1; i <= 10; i++) legLines[v].push([by(lerp(0.074, 0.024, i / 10)), lerp(ankle, toe, Math.pow(i / 10, 1.6))]);
     legLines[v].found = q.found;
   }
-  return done({ armLines, legLines, axis, side, look, img, whole, hang, skin, clothes, figures: fig, V, row, at, base, height, front, back, neck, should, pit, crotch, hand, wrist, elbow, top, cut, thick, centre, half, outer, u, U, by });
+  return done({ armPose: pose, armLines, legLines, axis, side, look, img, whole, hang, skin, clothes, figures: fig, V, row, at, base, height, front, back, neck, should, pit, crotch, hand, wrist, elbow, top, cut, thick, centre, half, outer, u, U, by });
 }
 return { figures, arrange, read, readLoose, hanging };
 });

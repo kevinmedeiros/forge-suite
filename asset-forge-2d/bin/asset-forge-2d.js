@@ -86,6 +86,7 @@ function usage() {
     '  node bin/asset-forge-2d.js prompt <step> [...]               Text to ask an image generator for a sheet: character, body, equipment, diagonal, items',
     '  node bin/asset-forge-2d.js check-sheet <sheet.png...>        Say whether a sheet can be used, and what to ask for when it cannot',
     '  node bin/asset-forge-2d.js figure <figure.json> [--out <dir>]  Animated sprite sheets of a drawn character and its equipment',
+    '  node bin/asset-forge-2d.js effect <name...> [--out <dir>]    Animated effects of skills (sheet, JSON and preview); "all" makes every one',
     '  node bin/asset-forge-2d.js lab                               Show the paths of the lab pages (textures/UI and characters)',
     '  node bin/asset-forge-2d.js presets                           List generators and presets',
     '',
@@ -151,9 +152,9 @@ function onlyOptions(opts, keys) {
 
 /** The text that asks an image generator for a sheet. Only the character, the equipment and the style change. */
 function prompt(opts) {
-  const P = forge.figure.prompts, step = opts._[1], needs = { character: 'character', equipment: 'equipment', items: 'items' };
+  const P = forge.figure.prompts, step = opts._[1], steps = Object.keys(P).filter((k) => typeof P[k] === 'function'), needs = { character: 'character', equipment: 'equipment', items: 'items' };
   onlyOptions(opts, ['character', 'clothes', 'equipment', 'items', 'style']);
-  if (!step || !Object.prototype.hasOwnProperty.call(P, step)) throw new UsageError('prompt needs a step: ' + Object.keys(P).join(', '));
+  if (!steps.includes(step)) throw new UsageError('prompt needs a step: ' + steps.join(', '));
   for (const k of ['character', 'clothes', 'items', 'style']) valueOf(opts, k);
   const equipment = step === 'diagonal' ? opts.equipment : valueOf(opts, 'equipment'); // in the diagonal step it only says that the sheet has equipment
   if (needs[step] && !opts[needs[step]]) throw new UsageError('prompt ' + step + ' needs --' + needs[step] + ' "..."');
@@ -174,6 +175,27 @@ function checkSheet(opts) {
     for (const p of r.problems) console.log('  ' + p.level.toUpperCase() + ' ' + p.text + (p.fix ? '\n    -> ' + p.fix : ''));
   }
   if (bad) process.exitCode = 1;
+}
+
+/** Sheets of effects, with their JSON and an animated preview. */
+function effect(opts) {
+  const E = forge.effects, all = Object.keys(E.EFFECTS), names = opts._.slice(1).flatMap((n) => (n === 'all' ? all : [n])), o = {};
+  onlyOptions(opts, ['out', 'size', 'colors', 'angle', 'frames', 'seed']);
+  if (!names.length) throw new UsageError('effect needs a name: ' + all.join(', ') + ' or all');
+  for (const n of names) if (!all.includes(n)) throw new UsageError('Unknown effect: ' + n + ' (have ' + all.join(', ') + ')');
+  for (const k of ['size', 'frames', 'seed']) if (opts[k] !== undefined) o[k] = countOf(opts, k);
+  if (opts.colors !== undefined) o.colors = valueOf(opts, 'colors').includes(',') ? opts.colors.split(',').map((c) => c.trim()) : opts.colors;
+  if (opts.angle !== undefined) { o.angle = Number(valueOf(opts, 'angle')); if (!Number.isFinite(o.angle)) throw new UsageError('--angle must be a number of degrees, got ' + opts.angle); const fixed = names.filter((n) => !['impact', 'wave', 'orb'].includes(n)); if (fixed.length) throw new UsageError('--angle is for impact, wave and orb, not for ' + fixed.join(', ')); }
+  const outDir = path.resolve(valueOf(opts, 'out') || 'out');
+  fs.mkdirSync(outDir, { recursive: true });
+  for (const name of new Set(names)) {
+    const r = E.sheet(name, o), file = (end) => path.join(outDir, name + end), back = (c) => { const d = new Uint8ClampedArray(c.data.length); for (let i = 0; i < d.length; i += 4) { const on = c.data[i + 3] > 0; d[i] = on ? c.data[i] : 48; d[i + 1] = on ? c.data[i + 1] : 54; d[i + 2] = on ? c.data[i + 2] : 66; d[i + 3] = 255; } return { data: d, ms: r.info.ms }; };
+    forge.savePNG(r.image, file('.png'));
+    fs.writeFileSync(file('.json'), JSON.stringify(Object.assign({ name, file: name + '.png' }, r.info), null, 2) + '\n');
+    fs.writeFileSync(file('_preview.png'), forge.encodeAPNG(r.frames[0].width, r.frames[0].height, r.frames.map(back)));
+    console.log(name + ': ' + r.info.frames + ' frames of ' + r.info.cell.join('x') + ', ' + r.info.ms + ' ms each' + (r.info.loop ? ', loop' : ''));
+  }
+  console.log(new Set(names).size * 3 + ' file(s) -> ' + (path.relative(process.cwd(), outDir) || '.'));
 }
 
 /** Sprite sheets of a drawn character, as a JSON file describes them. */
@@ -199,6 +221,7 @@ async function main(opts) {
   if (cmd === 'prompt') return prompt(opts);
   if (cmd === 'check-sheet') return checkSheet(opts);
   if (cmd === 'figure') return figure(opts);
+  if (cmd === 'effect') return effect(opts);
   if (cmd === 'lab') { for (const page of ['index.html', 'character.html']) console.log(path.join(FRAMEWORK, 'lab', page)); return; }
   if (cmd === 'presets') {
     console.log(JSON.stringify({
@@ -212,6 +235,7 @@ async function main(opts) {
       characterAnimations: Object.keys(forge.character.ANIMATIONS),
       figureAnimations: Object.keys(forge.figure.MOTIONS),
       figureItems: forge.figure.ITEM_KINDS,
+      effects: Object.keys(forge.effects.EFFECTS),
       effectColors: Object.keys(forge.figure.RAMPS),
       palettes: Object.keys(forge.PALETTES),
     }, null, 2));

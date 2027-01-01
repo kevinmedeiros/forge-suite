@@ -75,13 +75,14 @@ O formato das peças, o character.json e os limites estão no README, em "Person
 
 Quando o personagem tem de ter a aparência de um **desenho**, use forge.figure: uma folha de quatro vistas vira sprites de todos os movimentos e direções. **Nunca peça quadros de animação a um gerador de imagens**: cada quadro sai com outro rosto e outra armadura. Peça só as folhas; o movimento é do forge.
 
-1. Escreva o pedido com node bin/asset-forge-2d.js prompt character --character "..." --style "..." e use o texto inteiro, sem cortar. Usar gerador de imagens por IA só quando o usuário pedir; senão, entregue o texto ou peça a folha desenhada.
+1. Escreva o pedido com node bin/asset-forge-2d.js prompt character --character "..." --style pixel (ou anime, painted, ou um texto seu) e use o texto inteiro, sem cortar. Usar gerador de imagens por IA só quando o usuário pedir; senão, entregue o texto ou peça a folha desenhada.
 2. Rode check-sheet na imagem (PNG) **antes de qualquer outra coisa**. Recusada: acrescente ao pedido a frase da linha "->" e gere de novo. Não corrija a imagem à mão nem force uma folha recusada.
 3. Mostre a folha aceita ao usuário e espere a aprovação. Só depois faça as outras, sempre com ela como imagem de referência: prompt body, prompt equipment (uma por conjunto), prompt diagonal (para 4 ou 8 direções com bom rosto) e prompt items. Confira cada uma com check-sheet (--kind diagonal, --kind items --count N).
-4. Descreva o personagem em um JSON e rode node bin/asset-forge-2d.js figure heroi.json --out <saida>. Comece com um conjunto, 2 direções e animations: ["idle", "walk", "attack"].
+4. Descreva o personagem em um JSON ("look": "pixel" para pixel art com tons chapados e contorno; sem look, pintura em miniatura) e rode node bin/asset-forge-2d.js figure heroi.json --out <saida>. Comece com um conjunto, 2 direções e animations: ["idle", "walk", "attack"].
 5. Abra <nome>_preview.png (PNG animado), olhe o rosto, as junções da armadura e os pés, e mostre ao usuário antes de gerar o resto.
 6. Movimento travado: aumente fps (20 é o padrão; 24 a 30 é mais macio). Folha grande demais: menos altura, menos fps ou menos direções por vez.
-7. Na engine: desenhe cada quadro pelo anchor do JSON e a folha _fx por cima; filtro Nearest.
+7. Na engine: desenhe cada quadro pelo anchor do JSON e a folha _fx por cima; filtro Nearest. event diz o quadro e o ponto em que o golpe acerta ou a magia sai.
+8. Habilidades: node bin/asset-forge-2d.js effect <nome> --colors <cor> --out <saida> (impact, wave, spin, orb, explosion, flame, ice, lightning, circle, heal, shockwave, dust). Combine o movimento cast com um efeito no event.points. Não peça efeitos a um gerador de imagens. As opções estão no README, em "Efeitos de habilidade".
 
 Não funciona com saia longa, robe ou escudo. O formato do JSON e os limites estão no README, em "Personagem desenhado que vira sprite animado".
 
