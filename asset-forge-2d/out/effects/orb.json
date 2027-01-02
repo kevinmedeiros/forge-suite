@@ -1,0 +1,12 @@
+{
+  "name": "orb",
+  "file": "orb.png",
+  "smooth": true,
+  "cell": [144, 144],
+  "anchor": [72, 72],
+  "columns": 10,
+  "lines": 1,
+  "frames": 10,
+  "ms": 50,
+  "loop": true
+}

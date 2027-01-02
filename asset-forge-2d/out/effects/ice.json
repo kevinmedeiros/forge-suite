@@ -1,0 +1,12 @@
+{
+  "name": "ice",
+  "file": "ice.png",
+  "smooth": true,
+  "cell": [144, 144],
+  "anchor": [72, 118],
+  "columns": 16,
+  "lines": 1,
+  "frames": 16,
+  "ms": 50,
+  "loop": false
+}

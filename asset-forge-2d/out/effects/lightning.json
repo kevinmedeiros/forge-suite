@@ -1,0 +1,12 @@
+{
+  "name": "lightning",
+  "file": "lightning.png",
+  "smooth": true,
+  "cell": [144, 144],
+  "anchor": [72, 122],
+  "columns": 10,
+  "lines": 1,
+  "frames": 10,
+  "ms": 45,
+  "loop": false
+}

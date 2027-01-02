@@ -2,7 +2,7 @@
 
 **Deterministic, code-first game asset frameworks for Claude Code and Codex.**
 
-Music, 3D models and 2D art are written as plain JSON or scripts. A deterministic tool renders them, so every result can be reviewed, diffed, versioned and regenerated exactly, with no generative AI audio, image or 3D models involved.
+Music, 3D models and 2D art are written as plain JSON or scripts. A deterministic tool renders them, so every result can be reviewed, diffed, versioned and regenerated exactly, with no generative AI audio, image or 3D models involved. The one thing that can come from outside is a drawn character: Asset Forge 2D checks and animates a sheet made by an artist or by an image generator.
 
 [![CI](https://github.com/kevinmedeiros/forge-suite/actions/workflows/ci.yml/badge.svg)](https://github.com/kevinmedeiros/forge-suite/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
@@ -19,7 +19,7 @@ Music, 3D models and 2D art are written as plain JSON or scripts. A deterministi
 |---|---|---|
 | [**Music Forge**](music-forge/README.md) | Python + FluidSynth | Turns a JSON score (`songs/*.json`) into WAV/OGG game loops with click-free seams, played by **real recorded instruments** (`real:*` aliases on a General MIDI SoundFont). Optional `synth:*` presets for chiptune/retro. |
 | [**Asset Forge 3D**](asset-forge-3d/README.md) | Python + trimesh | Procedural 3D modeling (primitives, hierarchy/pivots, rig metadata), automatic 6-direction box UVs, procedural mesh texturing with all-direction contact AO, `.glb` export, validation and 4-angle turnaround review sheets. No Blender required. |
-| [**Asset Forge 2D**](asset-forge-2d/README.md) | Node.js, zero dependencies | Pixel-art sprites, 9-slice UI panels, buttons, bars, slots, icons, particles and seamless tileable textures exported as PNG, and **characters whose equipment changes how they look** (one sheet per piece, aligned in every pose and direction). Also turns **one drawn character sheet into animated sprites**: it checks the drawing, then makes every movement and direction with the same face in every frame. Includes an interactive browser **lab** that shares the exact same sources as Node (0-pixel difference). |
+| [**Asset Forge 2D**](asset-forge-2d/README.md) | Node.js, zero dependencies | Pixel-art sprites, 9-slice UI panels, buttons, bars, slots, icons, particles and seamless tileable textures exported as PNG, and **characters whose equipment changes how they look** (one sheet per piece, aligned in every pose and direction). Also turns **one drawn character sheet into animated sprites**, painted or pixel art: it checks the drawing, then makes ten movements in up to eight directions with the same face in every frame. Armour, weapons and capes can be **changed while the game runs**, with ready-made readers for **Godot 4 and Phaser**, and skills have **animated effects**. Includes an interactive browser **lab** that shares the exact same sources as Node (0-pixel difference). |
 
 The three skills ship in `.claude/skills/` (Claude Code), `.agents/skills/` and `.codex/skills/` (Codex), so opening this folder in either agent discovers all three automatically.
 
@@ -36,6 +36,14 @@ More examples: [stone pillar](asset-forge-3d/out/dungeon_stone_pillar_turnaround
 ### Asset Forge 2D: RPG demo showcase
 
 ![Asset Forge 2D showcase: sprites, icons, UI kit, particles, tileable textures and characters with equipment](asset-forge-2d/out/showcase.png)
+
+### Asset Forge 2D: animated effects
+
+| Slash wave | Energy ball | Explosion | Ice | Lightning | Magic circle |
+|---|---|---|---|---|---|
+| ![Slash wave](asset-forge-2d/out/effects/wave_preview.png) | ![Energy ball](asset-forge-2d/out/effects/orb_preview.png) | ![Explosion](asset-forge-2d/out/effects/explosion_preview.png) | ![Ice](asset-forge-2d/out/effects/ice_preview.png) | ![Lightning](asset-forge-2d/out/effects/lightning_preview.png) | ![Magic circle](asset-forge-2d/out/effects/circle_preview.png) |
+
+Drawn by code, like everything in the showcase. Each one also comes as a sprite sheet with transparency and a JSON for the game.
 
 ### Music Forge: looping demos with real instruments
 
@@ -178,9 +186,22 @@ cd ..
 # Asset Forge 2D
 cd asset-forge-2d
 node bin/asset-forge-2d.js build projects/rpg_demo/build_all.js --out out
+node bin/asset-forge-2d.js effect wave orb explosion ice lightning circle --smooth --size 144 --out out/effects
 npm test
 cd ..
 ```
+
+To animate a character of your own, ask for the text of the drawing, check the sheet you get, and make the sprites. `hero.json` says which sheet to use, its armour and its weapons:
+
+```bash
+cd asset-forge-2d
+node bin/asset-forge-2d.js prompt character --character "a young knight with red hair"
+node bin/asset-forge-2d.js check-sheet hero.png
+node bin/asset-forge-2d.js figure hero.json --out out/hero
+cd ..
+```
+
+The [step by step](asset-forge-2d/README.md#personagem-desenhado-que-vira-sprite-animado-forgefigure) (in Portuguese) explains that file, the equipment that changes in the game and the readers for Godot and Phaser.
 
 Run these with the virtual environment active. To tweak 2D textures interactively, open `asset-forge-2d/lab/index.html` in a browser; to dress a character, open `asset-forge-2d/lab/character.html`.
 
@@ -212,6 +233,7 @@ Example prompts:
 - *"Use Asset Forge 3D to model a medieval stone pillar, export the .glb and show me the turnaround sheet before making variants."*
 - *"Use Asset Forge 2D to generate a parchment 9-slice UI kit and potion icons as PNG."*
 - *"Use Asset Forge 2D to create a 48 px hero in 4 directions with leather and plate armor as separate layers I can swap in the game."*
+- *"Use Asset Forge 2D to animate the character in hero.png (walk, run, attack, block) and export the armor and the sword as layers for Godot."*
 
 The installer writes the location of this repository into each installed skill, so the agent also finds the frameworks when it is opened in your game's folder. If you move `forge-suite`, run the installer again. Working inside the cloned repository also works without installing anything: Claude Code reads [`CLAUDE.md`](CLAUDE.md) and Codex reads [`AGENTS.md`](AGENTS.md).
 
@@ -219,7 +241,7 @@ A few workflow rules the skills enforce:
 
 - **Music:** the agent cannot hear audio. It renders, hands you the file, and adjusts only what you describe.
 - **3D:** approve a base asset (`v1`) and review its `*_turnaround.png` before creating variants (`v2`, skins, tiers) that extend it.
-- **2D:** generate UI as PNG files and import them into the engine instead of drawing UI procedurally inside the engine.
+- **2D:** generate UI as PNG files and import them into the engine instead of drawing UI procedurally inside the engine. Check a drawn sheet with `check-sheet` before animating it.
 
 ## Repository layout
 
@@ -227,7 +249,7 @@ A few workflow rules the skills enforce:
 forge-suite/
   music-forge/        JSON scores, renderer, real-instrument samples (CC0), demo .ogg files
   asset-forge-3d/     Python package, dungeon kit examples, .glb + turnaround outputs
-  asset-forge-2d/     Node library, browser lab, RPG demo project, PNG outputs
+  asset-forge-2d/     Node library, browser lab, readers for Godot and Phaser, RPG demo project, PNG outputs
   .claude/skills/     skills for Claude Code (generated by sync_skills.py)
   .agents/skills/     skills for Codex (generated)
   .codex/skills/      skills for Codex (generated)
