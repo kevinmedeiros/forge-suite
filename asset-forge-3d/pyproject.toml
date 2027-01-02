@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "asset-forge-3d"
-version = "0.1.0"
+version = "0.2.0"
 description = "Procedural 3D mesh modeling, UV unwrapping, procedural texturing with all-direction contact AO, validation, and 4-angle turnaround rendering for AI agents (Claude Code & Codex)."
 readme = "README.md"
 requires-python = ">=3.10"
