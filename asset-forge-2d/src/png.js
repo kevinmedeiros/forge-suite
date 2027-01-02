@@ -40,17 +40,38 @@ function header(width, height) {
   return chunk('IHDR', ihdr);
 }
 
+/** More than 256 colours: a painting, and not pixel art. */
+function painted(rgba) {
+  const d = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >> 2), seen = new Set(); let last = -1;
+  for (let i = 0; i < d.length; i++) if (d[i] !== last) { last = d[i]; if (!seen.has(last)) { seen.add(last); if (seen.size > 256) return true; } }
+  return false;
+}
+/** In a painting, each row is stored as its difference from what is near it, when that makes smaller numbers: the file gets smaller, the pixels do not change. */
+function filterRows(raw, stride, rows) {
+  const out = Buffer.alloc(raw.length), zero = Buffer.alloc(stride), test = [null, Buffer.alloc(stride), Buffer.alloc(stride), null, Buffer.alloc(stride)];
+  for (let y = 0; y < rows; y++) {
+    const at = y * (stride + 1) + 1, row = raw.subarray(at, at + stride), up = y ? raw.subarray(at - stride - 1, at - 1) : zero, sum = [0, 0, 0, Infinity, 0], size = (v) => (v < 128 ? v : 256 - v);
+    for (let i = 0; i < stride; i++) {
+      const v = row[i], b = up[i], a = i > 3 ? row[i - 4] : 0, c = i > 3 ? up[i - 4] : 0; if (!(v | a | b | c)) { test[1][i] = test[2][i] = test[4][i] = 0; continue; }
+      sum[0] += size(v); sum[1] += size((test[1][i] = (v - a) & 255)); sum[2] += size((test[2][i] = (v - b) & 255)); sum[4] += size((test[4][i] = (v - paeth(a, b, c)) & 255));
+    }
+    let best = 0; for (const f of [1, 2, 4]) if (sum[f] < sum[best]) best = f;
+    out[at - 1] = best; (best ? test[best] : row).copy(out, at);
+  }
+  return out;
+}
+
 /** Compressed rows of a part of the picture: [x0, y0, x1, y1], or all of it. */
 function deflateRows(width, height, rgba, box, level) {
   const [x0, y0, x1, y1] = box || [0, 0, width - 1, height - 1], stride = (x1 - x0 + 1) * 4, rows = y1 - y0 + 1;
   const raw = Buffer.alloc((stride + 1) * rows);
   const src = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
   for (let y = 0; y < rows; y++) {
-    raw[y * (stride + 1)] = 0; // filter: none (keeps output deterministic and simple)
+    raw[y * (stride + 1)] = 0; // filter: none, the best one for pixel art
     const from = ((y0 + y) * width + x0) * 4;
     src.copy(raw, y * (stride + 1) + 1, from, from + stride);
   }
-  return zlib.deflateSync(raw, { level });
+  return painted(rgba) ? zlib.deflateSync(filterRows(raw, stride, rows), { level: 6 }) : zlib.deflateSync(raw, { level });
 }
 
 /** Encode RGBA pixels (Uint8Array/Uint8ClampedArray length w*h*4) to a PNG Buffer. Deterministic. */
@@ -120,12 +141,15 @@ function decodePNG(buf) {
   }
   if (interlace) throw new Error('decodePNG: interlaced PNG not supported');
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (!channels || (colorType === 3 && !palette)) throw new Error('decodePNG: ' + (channels ? 'the palette is missing' : 'unknown colour type ' + colorType));
   const bpp = Math.max(1, (channels * depth) >> 3);
   const stride = Math.ceil((width * channels * depth) / 8);
   const raw = zlib.inflateSync(Buffer.concat(idat));
+  if (raw.length < (stride + 1) * height) throw new Error('decodePNG: the picture is not complete');
   const out = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new Error('decodePNG: unknown filter ' + filter + ' in the row ' + y);
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x++) {
       const a = x >= bpp ? out[y * stride + x - bpp] : 0;
@@ -137,6 +161,9 @@ function decodePNG(buf) {
     }
   }
   const data = new Uint8ClampedArray(width * height * 4);
+  // without an alpha channel, one colour of the picture can be the transparent one
+  const full = (1 << Math.min(depth, 8)) - 1, clear = trns && (colorType === 0 || colorType === 2) && trns.length >= channels * 2 ? Array.from({ length: channels }, (_, i) => trns.readUInt16BE(i * 2)) : null;
+  const same = (y, x) => clear.every((v, ch) => { const k = y * stride + (x * channels + ch) * 2; return depth === 16 ? ((out[k] << 8) | out[k + 1]) === v : sample(y, x, ch) === Math.round(((v & full) * 255) / full); });
   const sample = (y, x, ch) => {
     if (depth === 8) return out[y * stride + x * channels + ch];
     if (depth === 16) return out[y * stride + (x * channels + ch) * 2];
@@ -149,8 +176,8 @@ function decodePNG(buf) {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = (y * width + x) * 4;
     if (colorType === 6) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = sample(y, x, 3); }
-    else if (colorType === 2) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = 255; }
-    else if (colorType === 0) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = 255; }
+    else if (colorType === 2) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = clear && same(y, x) ? 0 : 255; }
+    else if (colorType === 0) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = clear && same(y, x) ? 0 : 255; }
     else if (colorType === 4) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = sample(y, x, 1); }
     else if (colorType === 3) { const p = sample(y, x, 0); data[i] = palette[p * 3]; data[i + 1] = palette[p * 3 + 1]; data[i + 2] = palette[p * 3 + 2]; data[i + 3] = trns && p < trns.length ? trns[p] : 255; }
   }

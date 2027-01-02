@@ -38,9 +38,11 @@ function rampOf(colors) {
 
 /** Strength of the light in every sample of a picture. */
 class Field {
-  constructor(width, height, ss) { this.ss = ss || 2; this.width = width; this.height = height; this.W = width * this.ss; this.H = height * this.ss; this.v = new Float32Array(this.W * this.H); this.z = null; }
+  constructor(width, height, ss) { this.box = [Infinity, Infinity, -1, -1]; this.ss = ss || 2; this.width = width; this.height = height; this.W = width * this.ss; this.H = height * this.ss; this.v = new Float32Array(this.W * this.H); this.z = null; }
   put(x0, y0, x1, y1, fn) {
-    const s = this.ss, X0 = Math.max(0, Math.floor(x0 * s)), X1 = Math.min(this.W - 1, Math.ceil(x1 * s)), Y0 = Math.max(0, Math.floor(y0 * s)), Y1 = Math.min(this.H - 1, Math.ceil(y1 * s));
+    const s = this.ss, X0 = Math.max(0, Math.floor(x0 * s)), X1 = Math.min(this.W - 1, Math.ceil(x1 * s)), Y0 = Math.max(0, Math.floor(y0 * s)), Y1 = Math.min(this.H - 1, Math.ceil(y1 * s)), b = this.box;
+    if (X1 < X0 || Y1 < Y0) return;
+    if (X0 < b[0]) b[0] = X0; if (Y0 < b[1]) b[1] = Y0; if (X1 > b[2]) b[2] = X1; if (Y1 > b[3]) b[3] = Y1;
     for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { const n = fn((x + 0.5) / s, (y + 0.5) / s), o = y * this.W + x; if (n > this.v[o]) { this.v[o] = n; if (this.z) this.z[o] = this.near; } }
   }
   /** Round light: full strength in the middle, 0 at the radius. */
@@ -65,10 +67,18 @@ class Field {
       return a[2] * (1 - u - v) + b[2] * u + c[2] * v;
     });
   }
-  /** Canvas with one colour of the ramp in each pixel. keep(x, y, depth): false where something hides the effect. */
+  /** Canvas with one colour of the ramp in each pixel. keep(x, y, depth): false where something hides the effect. smooth: for large pictures, soft light with clean edges, and the weak light lets the game show through. */
   paint(ramp, opt) {
     const o = opt || {}, c = new Canvas(this.width, this.height, { mode: 'pixel' }), ss = this.ss, low = o.low == null ? 0.12 : o.low, n = ramp.length;
-    for (let y = 0; y < this.height; y++) for (let x = 0; x < this.width; x++) {
+    const b = this.box, Y1 = Math.floor(b[3] / ss), X1 = Math.floor(b[2] / ss);
+    const glow = o.smooth || Field.smooth, soft = glow && Array.from({ length: 65 }, (_, i) => { const v = (i / 64) * (n - 1), a = Math.min(n - 2, Math.floor(v)), f = smooth(0.15, 0.85, v - a); return n < 2 ? ramp[0] : [0, 1, 2].map((e) => lerp(ramp[a][e], ramp[a + 1][e], f)); });
+    if (glow) for (let y = Math.floor(b[1] / ss); y <= Y1; y++) for (let x = Math.floor(b[0] / ss); x <= X1; x++) {
+      let m = 0, z = 0, R = 0, G = 0, B = 0, A = 0;
+      for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const p = (y * ss + j) * this.W + x * ss + i, v = this.v[p]; if (v > low) { const w = clamp((v - low) / (1 - low), 0, 1), c1 = soft[Math.round(w * 64)], a = smooth(-0.08, 0.34, w); m++; A += a; R += c1[0] * a; G += c1[1] * a; B += c1[2] * a; if (this.z) z += this.z[p]; } }
+      if (!m || (o.keep && !o.keep(x, y, z / m))) continue;
+      const k = (y * this.width + x) * 4; c.data[k] = R / A; c.data[k + 1] = G / A; c.data[k + 2] = B / A; c.data[k + 3] = (255 * A) / (ss * ss);
+    }
+    else for (let y = Math.floor(b[1] / ss); y <= Y1; y++) for (let x = Math.floor(b[0] / ss); x <= X1; x++) {
       let sum = 0, m = 0, z = 0;
       for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const v = this.v[(y * ss + j) * this.W + x * ss + i]; if (v > low) { sum += v; m++; if (this.z) z += this.z[(y * ss + j) * this.W + x * ss + i]; } }
       if (m * 2 < ss * ss || (o.keep && !o.keep(x, y, z / m))) continue;
@@ -89,7 +99,7 @@ function grain(seed) {
 const random = (seed) => { const r = createRng(seed); return typeof r === 'function' ? r : () => r.next(); };
 
 const ready = (opts, rest) => { const o = Object.assign({ size: 96, seed: 1, colors: 'steel' }, rest), have = Object.keys(o), odd = Object.keys(opts || {}).filter((k) => !have.includes(k)); if (odd.length) throw new Error('Unknown option: ' + odd.join(', ') + ' (have ' + have.join(', ') + ')'); Object.assign(o, opts); o.ramp = rampOf(o.colors); if (!(o.size >= 8) || !(o.frames >= 1)) throw new Error('An effect needs size >= 8 and frames >= 1'); return o; };
-const each = (o, draw, paint) => { const list = []; for (let f = 0; f < o.frames; f++) { const F = new Field(o.size, o.size, 2); draw(F, o.frames > 1 ? f / (o.frames - 1) : 0, f); list.push(F.paint(o.ramp, paint)); } return result(list, o.ms); };
+const each = (o, draw, paint) => { const list = []; for (let f = 0; f < o.frames; f++) { const F = new Field(o.size, o.size, 2); draw(F, o.frames > 1 ? f / (o.frames - 1) : 0.4 /* alone, the frame where there is something to see */, f); list.push(F.paint(o.ramp, paint)); } return result(list, o.ms); };
 
 /** Frames of an effect, with the row of frames ready to save. */
 function result(frames, ms) {
@@ -188,7 +198,7 @@ function shockwave(opts) {
  * opts: { width, height, colors, inner=0.35: where the trail begins (0 heel, 1 tip), keep(x, y, depth) } Returns one Canvas.
  */
 function trail(path, opts) {
-  const o = Object.assign({ colors: 'steel', inner: 0.35 }, opts), F = new Field(o.width, o.height, 2), n = path.length - 1, ramp = rampOf(o.colors);
+  const o = Object.assign({ colors: 'steel', inner: 0.35, smooth: false }, opts), F = new Field(o.width, o.height, o.smooth ? 3 : 2), n = path.length - 1, ramp = rampOf(o.colors);
   F.z = new Float32Array(F.v.length);
   for (let i = 0; i < n; i++) {
     const at = (j, v) => { const [a, b] = path[j]; return [0, 1, 2].map((c) => lerp(a[c] || 0, b[c] || 0, v)); }, a0 = i / n, a1 = (i + 1) / n;
@@ -199,12 +209,12 @@ function trail(path, opts) {
       F.quad(q(a0, i, v0), q(a1, i + 1, v0), q(a1, i + 1, v1), q(a0, i, v1));
     }
   }
-  return F.paint(ramp, { keep: o.keep, low: 0.1 });
+  return F.paint(ramp, { keep: o.keep, low: 0.1, smooth: o.smooth });
 }
 
 /** Straight thrust: a needle of light from one point to another. age 0 = now, 1 = gone. opts: { width, height, colors, thick=5, keep(x, y, depth) } */
 function pierce(from, to, age, opts) {
-  const o = Object.assign({ colors: 'steel', thick: 5 }, opts), F = new Field(o.width, o.height, 2), dx = to[0] - from[0], dy = to[1] - from[1], l = Math.hypot(dx, dy) || 1, n = [-dy / l, dx / l], left = 1 - age;
+  const o = Object.assign({ colors: 'steel', thick: 5, smooth: false }, opts), F = new Field(o.width, o.height, o.smooth ? 3 : 2), dx = to[0] - from[0], dy = to[1] - from[1], l = Math.hypot(dx, dy) || 1, n = [-dy / l, dx / l], left = 1 - age;
   F.z = new Float32Array(F.v.length);
   const line = (a, b, side, w, p) => { // wide at 70% of the way, thin at both ends
     const at = (v, e) => [from[0] + dx * v + n[0] * (side + e), from[1] + dy * v + n[1] * (side + e), 0, lerp(from[2] || 0, to[2] || 0, v)], m = lerp(a, b, 0.7), q = (v, e, s) => { const k = at(v, e); k[2] = s; return k; };
@@ -213,14 +223,30 @@ function pierce(from, to, age, opts) {
   const s = lerp(0, 0.75, age);
   line(s, 1, 0, o.thick * (0.4 + 0.6 * left), 0.5 + 0.9 * left);
   line(s + 0.18 * left, 0.86, o.thick * 1.7, o.thick * 0.28, 0.25 + 0.6 * left); line(s + 0.28 * left, 0.78, -o.thick * 1.7, o.thick * 0.28, 0.25 + 0.6 * left);
-  return F.paint(rampOf(o.colors), { keep: o.keep, low: 0.1 });
+  return F.paint(rampOf(o.colors), { keep: o.keep, low: 0.1, smooth: o.smooth });
 }
 
 const EFFECTS = { impact, dust, flame, shockwave };
 function effect(name, opts) {
   if (!Object.prototype.hasOwnProperty.call(EFFECTS, name)) throw new Error('Unknown effect: ' + name + ' (have ' + Object.keys(EFFECTS).join(', ') + ')');
-  return EFFECTS[name](opts);
+  return smoothly(EFFECTS[name], opts);
 }
 
-return { impact, dust, flame, shockwave, trail, pierce, effect, result, Field, EFFECTS, RAMPS, rampOf, grain, random, smooth };
+/** A picture k times smaller: each pixel is the mean of its area, so hard edges become clean ones. */
+function reduce(im, k) {
+  const W = Math.floor(im.width / k), H = Math.floor(im.height / k), out = new Canvas(W, H, { mode: 'pixel' }), d = im.data;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let R = 0, G = 0, B = 0, A = 0; for (let j = 0; j < k; j++) for (let i = 0; i < k; i++) { const p = ((y * k + j) * im.width + x * k + i) * 4, a = d[p + 3]; R += d[p] * a; G += d[p + 1] * a; B += d[p + 2] * a; A += a; }
+    if (A) { const q = (y * W + x) * 4; out.data[q] = R / A; out.data[q + 1] = G / A; out.data[q + 2] = B / A; out.data[q + 3] = A / (k * k); }
+  }
+  return out;
+}
+/** An effect with the option smooth: drawn three times larger and then made small, for a game with large pictures. */
+function smoothly(make, opts) {
+  const { smooth: on, ...o } = opts || {}; if (!on) return make(o);
+  let big; Field.smooth = true; try { big = make(Object.assign({}, o, { size: (o.size || 96) * 3 })); } finally { Field.smooth = false; }
+  return Object.assign({}, big, result(big.frames.map((f) => reduce(f, 3)), big.ms));
+}
+
+return { impact, dust, flame, shockwave, trail, pierce, effect, smoothly, reduce, result, Field, EFFECTS, RAMPS, rampOf, grain, random, smooth };
 });

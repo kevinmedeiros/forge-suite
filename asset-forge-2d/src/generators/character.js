@@ -247,7 +247,8 @@ function overParts(def, where) {
 /** Piece of equipment ready to be drawn on a body. */
 function fit(m, item) {
   const where = 'item "' + item.name + '"', paints = {}, list = [];
-  (item.parts || []).forEach((def, i) => {
+  if (!Array.isArray(item.parts) || !item.parts.length) throw new Error(where + ' has no parts: there is nothing to draw');
+  item.parts.forEach((def, i) => {
     const at = where + ', part ' + (i + 1), key = def.color || Object.keys(item.colors)[0];
     if (!item.colors[key]) throw new Error(at + ': color "' + key + '" is not in colors (have ' + Object.keys(item.colors).join(', ') + ')');
     if (!paints[key]) paints[key] = paint(item.colors[key], (item.finish || {})[key] || 'cloth', at);
@@ -491,6 +492,7 @@ class DressSet {
   crop(sheet, animation, direction, index) {
     const c = this.character, a = c.animations.findIndex((x) => x.name === animation), d = c.directions.indexOf(direction);
     if (a < 0 || d < 0) throw new Error('The character has no frames for ' + animation + ', ' + direction);
+    const count = c.animations[a].poses.length; if (index && !(Number.isInteger(index) && index > 0 && index < count)) throw new Error(animation + ' has the frames 0 to ' + (count - 1) + ', got ' + index);
     return sheet.crop((index || 0) * c.frame, (a * c.directions.length + d) * c.frame, c.frame, c.frame);
   }
 

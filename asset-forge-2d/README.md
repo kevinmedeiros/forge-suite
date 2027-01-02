@@ -221,7 +221,7 @@ heroi.png: cannot be used
 
 ~~~json
 {
-  "height": 128,
+  "height": 256,
   "body": { "image": "corpo.png", "diagonal": "corpo_diagonal.png" },
   "sets": {
     "ferro": { "image": "ferro.png", "diagonal": "ferro_diagonal.png" },
@@ -237,16 +237,19 @@ heroi.png: cannot be used
 }
 ~~~
 
-- **height**: altura do personagem em pixels (24 a 512).
-- **look**: o acabamento. painted (padrão) é a pintura em miniatura, com luz suave. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
+- **height**: altura do personagem em pixels, de 24 a 512. Sem ela, 256 na pintura e 128 no pixel. Use a altura que o personagem tem **na tela do jogo**: ampliar um sprite pequeno é o que deixa o jogo com cara de baixa resolução. O rosto só tem o detalhe que existe na folha: para 256 pixels ou mais, peça folhas com pelo menos 1000 pixels de altura.
+- **look**: o acabamento. painted (padrão) é a pintura em alta resolução: todas as cores do desenho, luz suave e borda limpa, com transparência parcial só no contorno. **pixel** é pixel art: poucos tons chapados por material, sombra em um degrau só, contorno escuro e linha entre as partes. Funciona com qualquer folha, mas fica melhor com uma pedida com --style pixel.
 - **outfit**: set veste o conjunto inteiro; head, chest, gloves, legs e boots trocam uma peça (ferro nas botas, couro no peito); "body" é sem a peça.
 - **sway**: quanto o cabelo solto balança: 1 é o padrão, 0 deixa parado, até 3. O rosto nunca se mexe com ele, e um capacete não balança.
-- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, e a magia do cast sai da ponta dela. Para decidir você mesmo, use "staff": true ou false.
+- **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, com a ponta de baixo no chão; no golpe, na estocada e ao aparar, as duas mãos seguram o cabo. O forge afasta o cajado do tronco, das pernas e da roupa sozinho, com a largura de cada robe ou armadura, e a magia do cast sai da ponta dele. Para decidir você mesmo, use "staff": true ou false. A mão segura a arma logo abaixo da guarda; para outro lugar, use "grip" (0 = ponta, 1 = a outra ponta).
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
-- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem tem escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
+- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem veste um escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
+- **pack**: true tira o espaço vazio em volta de cada quadro. As folhas ocupam de 2 a 7 vezes menos memória, mas deixam de ter uma grade: o lugar de cada quadro está no JSON, em rects. Os leitores de engines/ entendem os dois jeitos. Em layers já é o padrão.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
 
 Para cada personagem saem <nome>_<movimento>.png, <nome>_<movimento>_fx.png (rastro, impacto e poeira, para desenhar por cima), <nome>.json e **<nome>_preview.png**, um PNG animado com todos os movimentos: abra no navegador para aprovar antes de ir para a engine.
+
+**Tempo e memória.** O dobro da altura são quatro vezes mais pixels. O comando reparte os movimentos entre os núcleos do computador (--threads 1 usa um só; o resultado é o mesmo, byte a byte) e diz no fim quantos MB as folhas ocupam na memória do jogo. Se for demais, nesta ordem: "pack": true, menos fps, menos direções, menos altura.
 
 ### No jogo
 
@@ -256,10 +259,19 @@ Cada movimento tem a sua folha e o seu tamanho de quadro. No JSON, cell é o tam
 const a = json.animations.attack, d = json.directions.indexOf('se');
 const coluna = quadro % a.columns, linha = d * a.lines + Math.floor(quadro / a.columns);
 desenhar(a.file, coluna * a.cell[0], linha * a.cell[1], a.cell[0], a.cell[1], heroi.x - a.anchor[0], heroi.y - a.anchor[1]);
-// se a.effects existir, desenhe o mesmo quadro dessa folha por cima
+// se a.effects existir, faça a mesma conta com ela e desenhe por cima
 ~~~
 
-Use filtro Nearest e desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento. As folhas têm até 4096 pixels de largura, para abrir também em celulares; "maxSize" muda esse limite.
+Desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento. O **filtro** depende do acabamento: Linear quando o JSON tem smooth: true (pintura), Nearest em pixel art. Os leitores de engines/ escolhem sozinhos.
+
+As folhas têm até 4096 pixels de largura e de altura, para abrir também em celulares; "maxSize" muda esse limite. Quando as direções não cabem em uma folha, a entrada traz também **pages** (os arquivos: o segundo termina em _p2, o terceiro em _p3) e **turns** (quantas direções há em cada um): a direção d está em pages[Math.floor(d / turns)], e na conta acima d vira d % turns. a.effects é uma entrada igual, com a célula e a âncora dela.
+
+Com "pack": true não há cell, columns nem lines. rects tem um item para cada quadro, uma direção depois da outra; null é um quadro vazio:
+
+~~~js
+const r = a.rects[d * a.frames + quadro];                     // [página, x, y, largura, altura, esquerda, topo]
+if (r) desenhar(a.pages ? a.pages[r[0]] : a.file, r[1], r[2], r[3], r[4], heroi.x + r[5], heroi.y + r[6]);
+~~~
 
 attack, thrust, cast, parry e block têm também **event**: o quadro em que o golpe acerta ou a magia sai (frame) e o lugar, em pixels a partir do anchor, em cada direção (points). É ali que o jogo causa o dano e solta o seu efeito:
 
@@ -291,7 +303,7 @@ heroi.play("attack", "se")
 heroi.position += heroi.ground_speed() * delta
 ~~~
 
-**Phaser 3 e 4** (engines/forge-sprite.phaser.js). Use pixelArt: true na configuração do jogo:
+**Phaser 3 e 4** (engines/forge-sprite.phaser.js). Em um jogo de pixel art, use pixelArt: true na configuração; um personagem pintado fica suave mesmo assim:
 
 ~~~js
 preload() { ForgeSprite.load(this, 'heroi', 'arte/heroi.json'); }
@@ -303,17 +315,41 @@ create() {
 }
 ~~~
 
-Nas camadas, diga qual entra em cada slot: heroi.layers = ["head_body", "chest_ferro", "item_espada"].
-
 ### Trocar equipamento com o jogo rodando
 
-Acrescente "layers" ao arquivo para receber cada peça de cada conjunto em folhas separadas, todas com o mesmo quadro:
+O personagem começa com a roupa do corpo, encontra uma peça e a veste no meio do passo. Para isso, acrescente "layers" ao arquivo: cada peça de cada conjunto e cada item sai em folhas próprias, com um **ícone** para o drop e para o inventário.
 
 ~~~json
-"layers": { "sets": ["ferro", "couro"], "items": ["espada", "capa"], "view": "rpg", "directions": 4 }
+"layers": { "sets": ["ferro", "couro"], "items": ["espada", "capa"], "view": "rpg", "directions": 4, "icons": 96 }
 ~~~
 
-layers.json lista as camadas e **order, a ordem de desenho em cada direção**. O jogo escolhe uma camada por slot e desenha nessa ordem. Com poucas combinações, prefira um render por combinação: fica exato. Nas camadas, perto de onde duas peças se encontram, alguns pixels podem ser diferentes do personagem gerado inteiro.
+O nome de cada peça é <slot>_<conjunto> ou item_<nome>: chest_ferro, boots_couro, item_espada. No jogo, o leitor de **engines/** faz o resto:
+
+~~~gdscript
+heroi.file = "res://arte/layers.json"          # começa com o corpo
+heroi.equip("ferro")                            # o conjunto inteiro
+var saiu := heroi.equip("chest_couro")          # uma peça; devolve a que saiu, para o inventário
+heroi.equip("espada")                           # um item
+heroi.unequip("chest")                          # tira: volta a roupa do corpo
+drop.texture = heroi.icon("chest_ferro")        # o ícone, no chão ou no inventário
+~~~
+
+Em Phaser os nomes são os mesmos. ForgeSprite.load(this, 'heroi', 'arte/layers.json', ['couro']) carrega só o corpo e o que já está vestido; o resto é carregado quando a peça é usada, e a antiga fica até a nova chegar.
+
+**Armadura nova depois que o jogo já existe.** Acrescente o conjunto em "sets" e gere só ele, com a mesma view, directions, animations e fps:
+
+~~~json
+"layers": { "name": "inverno", "sets": ["inverno"], "items": [], "body": false, "view": "rpg", "directions": 4 }
+~~~
+
+No jogo, heroi.add_pieces("res://arte/inverno.json") junta as peças novas às antigas (em Phaser, heroi.addPieces('inverno')). "layers" também aceita uma lista, para gerar vários arquivos de uma vez.
+
+- **O corpo muda com o que está nas mãos**: de mãos livres, com arma, com escudo ou com cajado, o personagem anda de outro jeito. O forge gera só os movimentos que mudam de verdade, e o leitor troca sozinho. Uma arma muda todos, porque a mão se fecha em volta do cabo, e um cajado muda todos outra vez: se ninguém usa, deixe-o fora do arquivo. A primeira arma, o primeiro escudo ou o primeiro cajado do personagem, ou um robe mais largo do que os conjuntos que já existem quando há cajado, pede todas as camadas de novo.
+- **Conjunto sem elmo**: o personagem continua com a própria cabeça e o próprio rosto.
+- **Exatidão**: cada peça é desenhada sobre o corpo, não sobre as outras. Perto de onde duas peças se encontram, de 1% a 3% dos pixels podem ter outra cor em relação ao personagem gerado inteiro. Com poucas combinações, prefira um render por combinação.
+- **Tempo**: cada peça é desenhada em todos os quadros. Comece com 2 direções e poucos movimentos, e gere tudo quando o visual estiver aprovado.
+
+Em outra engine: animations[movimento] tem frames, ms, loop, move, event e effects. layers[peça] tem slot, piece (o conjunto ou o item), icon e animations[movimento], com file e rects **próprios de cada peça**: as folhas só têm o que a peça mostra (com "pack": false, voltam a ter grade). Escolha uma camada por slot e desenhe na ordem de order[direção], todas a partir do mesmo ponto do chão. Um nome com + no fim (cape+) é a folha over da mesma camada: a parte do item que passa na frente do corpo. Uma arma ou um escudo traz o próprio event e os próprios effects, que valem no lugar dos gerais. Uma arma ou um escudo tem também stance (weapon, staff ou shield): com espada e escudo, use o primeiro movimento que existir entre walk@weapon+shield, walk@weapon, walk@shield e walk.
 
 ### Em um script
 
@@ -327,7 +363,13 @@ ctx.saveJSON('herois/heroi', r.manifest);
 
 Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop": true, "keys": [[0, {}], [0.5, { "armL": [150, 20, 20, 0] }]] } }. Ângulos em graus; os movimentos prontos estão em src/generators/motions.js. O que dá vida a um golpe:
 
-- **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só.
+- **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só. O pulso nunca vai além do que um pulso de verdade faz: se a lâmina pedir mais, ela para antes, e o comando avisa em que instante. Mova o braço (armR) para o antebraço acompanhar a lâmina.
+- **open**: [direita, esquerda], de 0 (punho) a 1 (mão aberta, com os dedos separados). O cast já abre a mão que lança; em um movimento seu, use open com handL: [0, 80, -50] vira a palma para o alvo.
+- **shield**: o que armL passa a ser quando esse braço segura um escudo, para o escudo não balançar como uma mão vazia.
+- **by**: outras poses para algumas direções, quando a pose boa de lado esconde a arma de costas: { "yaws": [180], "keys": [...] }, ou uma lista disso (0 = s, 45 = se, 90 = e, 180 = n, 270 = w).
+- **event**: { "time": 0.5, "at": "weapon", "along": 1 } diz quando o golpe acerta e onde: along é o lugar na arma, 0 = a mão, 1 = a ponta. at também pode ser "shield" ou "hand.L".
+
+**O que o comando confere por você.** Uma pose com um nome errado, com números a menos ou com um valor impossível é recusada, com o nome do movimento. Ele avisa quando o pulso não alcança a lâmina, quando a mão não fecha no cabo e quando a ponta da arma arrasta no chão em um movimento que anda, ou entra no chão em um golpe seu. Nomes de movimentos, conjuntos e itens usam letras, números, "-" e "_", e dois nomes que dariam o mesmo arquivo são recusados.
 - **stretch**: o tronco encolhe antes do golpe (0.92), estica nele (1.08) e encolhe de novo quando acerta.
 - **root**, **footL** e **footR**: o quadril vai para trás e depois para a frente, e um pé dá o passo. As medidas são de uma perna normal; em um personagem de perna curta, o forge diminui o passo sozinho.
 - **Tempo**: prepare devagar, segure um instante lá atrás, solte o golpe em um ou dois quadros e segure onde ele acertou.
@@ -336,6 +378,7 @@ Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop"
 
 - Uma folha errada é recusada, mas uma folha aceita ainda precisa do seu olho: o forge confere pose, tamanho e posição, não se o rosto ficou bonito.
 - **Robe e saia longa** se movem como tecido, da cintura até a barra. A barra pode ficar entre o joelho e o tornozelo, e as duas botas têm que aparecer embaixo dela: um robe que arrasta no chão é recusado. O tecido é uma peça fechada, sem fenda. Uma saia acima do joelho fica presa às coxas.
+- **A mão é montada pelo forge**: palma, quatro dedos e polegar, com o tamanho e as cores da mão desenhada (luva sem dedos mostra a ponta dos dedos). Ela se fecha em volta do cabo de cada arma e vira um punho quando está vazia, em todas as direções. No pixel art pequeno são três dedos, porque quatro virariam uma mancha. Se o cabo for grosso demais, ou se não houver cabo onde a mão fecha, o comando avisa antes de gerar: ajuste com grip no item (0 = ponta, 1 = a outra ponta).
 - O **escudo** fica sempre no braço esquerdo e a arma na mão direita. Nas camadas, ele fica inteiro na frente ou atrás do corpo, conforme a direção.
 - O cabelo solto balança um pouco nas pontas. Um rabo de cavalo ou uma trança, que balança muito, peça como item hair. Cabelo da mesma cor da roupa não dá para separar.
 - Sem a folha em diagonal, as direções se, sw, ne e nw usam o rosto do perfil ou da frente, com menos qualidade.
@@ -343,7 +386,7 @@ Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop"
 
 ## Efeitos de habilidade (forge.effects)
 
-Efeitos animados em pixel art, no mesmo traço do acabamento pixel: áreas chapadas, poucos tons, borda limpa e nenhum pixel meio transparente.
+Efeitos animados em dois acabamentos. O padrão é pixel art, no mesmo traço do acabamento pixel: áreas chapadas, poucos tons, borda limpa e nenhum pixel meio transparente. Com **--smooth** (smooth: true em um script) saem em alta resolução, com luz suave que deixa o cenário aparecer: use com personagens pintados e com size maior, como 192 ou 256.
 
 | Efeito | O que é | Opções próprias |
 |---|---|---|
@@ -365,6 +408,7 @@ Todos aceitam size, frames, ms, seed e **colors**: steel, ember, gold, arcane, p
 ~~~bash
 node bin/asset-forge-2d.js effect all --out out/efeitos
 node bin/asset-forge-2d.js effect orb --size 96 --colors ice --angle 180 --out out/efeitos
+node bin/asset-forge-2d.js effect explosion --size 256 --smooth --out out/efeitos
 ~~~
 
 Cada efeito sai como <nome>.png, <nome>.json e <nome>_preview.png (PNG animado). No JSON, cell, columns, lines, frames e ms são como nos personagens, loop diz se o efeito repete e **anchor** é o ponto que vai no lugar do efeito: o chão em ice, lightning, heal, flame e dust, e o centro nos outros. Para um efeito em volta do personagem, desenhe circle antes dele; spin tem as metades back (antes do personagem) e front (depois).
@@ -429,9 +473,10 @@ asset-forge-2d/
   src/sheet.js                 Folha de contato
   src/solids.js                Formas 3D simples desenhadas por raios, base dos personagens (UMD)
   src/generators/              sprite.js, icons.js, particles.js; ui.js, tileable.js, character.js e wardrobe.js (UMD)
-                               figure.js, sheetread.js, turnaround.js, motions.js, figureprompts.js: personagem desenhado
+                               figure.js, sheetread.js, turnaround.js, hand.js, motions.js, figureprompts.js: personagem desenhado
                                effects.js, skills.js: efeitos de golpe e de habilidade
   src/figurefile.js            Personagem desenhado descrito em JSON (comando figure)
+  src/figurework.js            Um dos núcleos do comando figure
   engines/                     Leitores para Godot 4 e Phaser
   src/index.js                 API pública
   lab/index.html               Laboratório de parâmetros (texturas e UI)
@@ -444,7 +489,7 @@ asset-forge-2d/
 
 ## Testes
 
-npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros, as camadas juntas formam o personagem inteiro, o acabamento pixel tem tons chapados, o robe mantém o comprimento e cobre as pernas em todos os movimentos, o escudo acompanha o braço e o ponto do golpe cai na mão, na lâmina ou no escudo. Nos efeitos: só as cores pedidas, nenhum pixel meio transparente, repetição sem salto e fim vazio.
+npm test verifica: determinismo por seed, texturas tileable sem emenda (e detecção de emenda quebrada), dimensões/tipo de cor RGBA/canal alpha do PNG, modo pixel vs suavizado, outline e simetria, cantos do 9-slice, execução da CLI, reprodutibilidade byte a byte e igualdade pixel a pixel entre o laboratório e o Node. Nos personagens: a armadura cobre os quatro corpos em todos os quadros, a pilha de folhas corresponde à profundidade real das peças e os arquivos exportados bastam para montar o personagem. No personagem desenhado: folhas boas são aceitas e as ruins recusadas com a frase de correção, a figura na pose da folha é o desenho, trocar uma peça muda só o lugar dela, os movimentos não dão saltos, os pés no chão não deslizam, o rosto é igual em todos os quadros, as camadas juntas formam o personagem inteiro, o acabamento pixel tem tons chapados, o pintado tem borda suave e é sólido por dentro, folhas em grade, em páginas e recortadas têm os mesmos quadros, um núcleo ou vários dão os mesmos arquivos, o robe mantém o comprimento e cobre as pernas em todos os movimentos, o escudo acompanha o braço e o ponto do golpe cai na mão, na lâmina ou no escudo. Nos efeitos: só as cores pedidas, nenhum pixel meio transparente sem smooth, repetição sem salto e fim vazio.
 
 ## Licença
 

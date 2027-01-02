@@ -121,6 +121,11 @@ function readLoose(image, kind, count) {
   const wrong = backgroundOf(image), problems = wrong ? [wrong] : [], figs = wrong ? [] : figures(cutout(image), kind === 'diagonal' ? 0.12 : 0.01), want = kind === 'diagonal' ? 4 : count;
   if (!wrong && (want ? figs.length !== want : !figs.length)) problems.push({ level: 'error', code: 'figures', text: 'Found ' + figs.length + ' separate drawing(s)' + (want ? ', and this sheet has ' + want : '') + '.', fix: 'Ask for ' + (kind === 'diagonal' ? 'four full-body figures' : want ? want + ' separate object(s)' : 'the objects') + ' in one row with a wide green space between them, and nothing else in the picture.' });
   else if (figs.some((f) => f.x0 < 2 || f.y0 < 2 || f.x1 > image.width - 3 || f.y1 > image.height - 3)) problems.push({ level: 'error', code: 'cut', text: 'A drawing touches the edge of the picture.', fix: 'Ask for every drawing complete, with a green margin around it.' });
+  else if (kind === 'diagonal') {
+    const tall = median(figs.map((f) => f.y1 - f.y0 + 1)), wide = figs.findIndex((f) => { const q = (f.y1 - f.y0 + 1) / (f.x1 - f.x0 + 1); return q < 1.05 || q > 7; });
+    if (tall < 200) problems.push({ level: 'error', code: 'small', text: 'The figures are only ' + tall + ' px tall.', fix: 'Use a picture with figures of 600 px or more.' });
+    else if (wide >= 0) problems.push({ level: 'error', code: 'shape', text: 'The drawing number ' + (wide + 1) + ' does not have the shape of a standing figure.', fix: 'Ask for four full-body views of the same character, standing in the same pose as in the turnaround sheet.' });
+  }
   return { ok: !problems.length, problems, figures: figs };
 }
 
@@ -211,6 +216,10 @@ function read(image, opts) {
   const W2 = img.width, memo = new Map(), row = (v, y) => { const q = Math.round(clamp(y, 0, img.height - 1)), key = V[v].x0 * 8192 + q; let r = memo.get(key); if (!r) memo.set(key, (r = runs(img, q, V[v].x0, V[v].x1))); return r; };
   const at = (t) => base - t * height, rows = (a, b, fn) => { for (let y = at(a); y <= at(b); y++) if (fn(y) === true) return y; return null; };
 
+  // a figure is one piece from the hair to the soles
+  for (const v of o.views) { let gap = 0; for (let y = Math.round(at(0.96)); y < at(0.03) && gap < Math.max(2, height * 0.004); y++) gap = row(v, y).length ? 0 : gap + 1; if (gap >= Math.max(2, height * 0.004)) bad('error', 'broken', 'The view number ' + (o.views.indexOf(v) + 1) + ' is cut in two by the background.', 'Ask for a solid figure, without green on it. What is green in the character must be darker than the background.'); }
+  if (problems.some((p) => p.code === 'broken')) return done({ figures: fig });
+
   // the neck is the narrowest place between the head and the arms. The rest of the body is measured from it: u = 1 for a tall
   // heroic figure, less for a big head on a small body
   const width = (r) => r[1] - r[0];
@@ -231,6 +240,9 @@ function read(image, opts) {
   const whole = img, half0 = (fig[0].x1 - fig[0].x0) * 0.05, head = (neck - V.front.y0), nose = (V.front.x0 + V.front.x1) / 2, lums = [], skin = [0, 0, 0], hang = {};
   for (let y = Math.round(neck - head * 0.38); y < neck - head * 0.1; y++) for (let x = Math.round(nose - half0); x <= nose + half0; x++) { const i = (y * W2 + x) * 4; if (img.data[i + 3] >= 128) lums.push([img.data[i], img.data[i + 1], img.data[i + 2]]); }
   for (let e = 0; e < 3; e++) skin[e] = median(lums.map((c) => c[e]));
+  // the same picture twice: the head of the back view is the one of the front view
+  { const F = V.front, K = V.back; let n = 0, diff = 0; for (let y = Math.round(F.y0); y < neck; y += 2) for (let x = F.x0; x <= F.x1; x += 2) { const i = (y * W2 + x) * 4, j = (y * W2 + x - F.x0 + K.x0) * 4; if (img.data[i + 3] < 128) continue; n++; for (let e = 0; e < 3; e++) diff += Math.abs(img.data[i + e] - img.data[j + e]) / 3; }
+    if (n && diff / n < 2.5) { bad('error', 'same', 'The back view is the same picture as the front view.', 'Ask for exact views in this order: front, left profile, back, right profile.'); return done({ figures: fig }); } }
   const clothes = clothesOf(whole, V, nose, neck, U);
   for (const v of o.views) { const e = outer(row(v, neck)); if (!e) continue; const h = (v === 'front' || v === 'back') ? (V[v].x0 + V[v].x1) / 2 : mean([0.5, 0.6].map((t) => mean(outer(row(v, by(t))) || [0, 0]))); hang[v] = hanging(whole, { box: V[v], x: h, cut: neck, throat: v === 'front' }, U, skin, clothes); }
   // long hair is seen from both sides; in one of them only, it is a part of the clothes with the same colour
