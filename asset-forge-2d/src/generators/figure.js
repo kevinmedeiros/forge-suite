@@ -19,7 +19,7 @@ const DIRECTIONS = { 1: ['s'], 2: ['e', 'w'], 4: ['s', 'e', 'n', 'w'], 8: ['s', 
  * How the sprites are painted. painted: small copy of a painting, with soft light. pixel: flat tones with hard edges, shadow in one step and dark
  * lines between the parts, like pixel art drawn by hand. vivid: more contrast and saturation; tones: colours for each sheet.
  */
-const LOOKS = { painted: {}, pixel: { flat: true, tones: 44, vivid: 0.3, style: { line: [18, 12, 22], sharp: 0, seams: true, gap: 0.05 } } };
+const LOOKS = { painted: { soft: true }, pixel: { flat: true, tones: 44, vivid: 0.3, style: { line: [18, 12, 22], sharp: 0, seams: true, gap: 0.05 } } };
 const median = (l) => l.slice().sort((a, b) => a - b)[l.length >> 1], own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const pick = (table, key, what) => { if (!own(table, key)) throw new Error('Unknown ' + what + ': ' + key + ' (have ' + Object.keys(table).join(', ') + ')'); return table[key]; };
 const copy = (img) => ({ width: img.width, height: img.height, data: Uint8ClampedArray.from(img.data) });
@@ -173,6 +173,13 @@ function robeOf(mesh, rig) {
   };
 }
 
+/** Put the pixel k of a picture over the pixel q of another. */
+function blend(D, q, S, k) {
+  const a = S[k + 3], b = D[q + 3];
+  if (a === 255 || !b) { D[q] = S[k]; D[q + 1] = S[k + 1]; D[q + 2] = S[k + 2]; D[q + 3] = a; return; }
+  const A = a + b * (1 - a / 255); for (let e = 0; e < 3; e++) D[q + e] = (S[k + e] * a + D[q + e] * (A - a)) / A; D[q + 3] = A;
+}
+
 // ---------- objects that are not clothes ----------
 
 const cropped = (o) => { const [x0, y0, x1, y1] = o.box, w = x1 - x0, data = new Uint8ClampedArray(w * (y1 - y0) * 4); for (let y = y0; y < y1; y++) { const k = (y * o.full.width + x0) * 4; data.set(o.full.data.subarray(k, k + w * 4), (y - y0) * w * 4); } return { width: w, height: y1 - y0, data }; };
@@ -189,11 +196,14 @@ function objectOf(spec, name, inks) {
 }
 const scaled = (o, pixels) => { const k = pixels / (o.box[3] - o.box[1]), img = o.tones ? T.posterize(o.full, Math.min(1, k), o.tones) : T.shrink(o.full, k); img.scale = img.width / o.full.width; return img; };
 
+/** How many times finer than a surface its paint has to be, so that it has this many points down and across. */
+const detailOf = (rows, columns, down, across) => [Math.max(1, Math.ceil(down / rows)), Math.max(1, Math.ceil(across / columns))];
+
 /** Solid cut from a picture: its thickness follows the width of each row. place(a, t, d): a = across (pixels), t = along (0 to 1), d = depth */
 function carve(o, pixels, thick, place) {
-  const b = o.box, img = scaled(o, pixels * 2), rows = Math.max(24, Math.ceil(pixels * 1.3)), half = [], mid = (b[0] + b[2]) / 2;
+  const fine = !o.tones, b = o.box, img = scaled(o, pixels * 2), rows = fine ? clamp(Math.ceil(pixels * 1.3), 24, 90) : Math.max(24, Math.ceil(pixels * 1.3)), detail = fine && detailOf(rows, 40, pixels * 2.2, ((pixels * (b[2] - b[0])) / (b[3] - b[1])) * 2.2), half = [], mid = (b[0] + b[2]) / 2;
   for (let r = 0; r <= rows; r++) { const q = T.runs(o.full, Math.round(lerp(b[1] + 2, b[3] - 3, r / rows)), b[0], b[2]); half.push(q.length ? Math.max(...q.map((e) => Math.max(mid - e[0], e[1] - mid))) : 1); }
-  return T.plate({ img, box: b, rows, columns: 40, thick: true, place: (u, t, side) => { const a = (u * (b[2] - b[0])) / 2, w = half[Math.round(t * rows)]; return place(a, t, side * thick(t) * Math.sqrt(Math.max(0, 1 - (a / (w + 1)) ** 2))); } });
+  return T.plate({ img, box: b, rows, columns: 40, detail, thick: true, place: (u, t, side) => { const a = (u * (b[2] - b[0])) / 2, w = half[Math.round(t * rows)]; return place(a, t, side * thick(t) * Math.sqrt(Math.max(0, 1 - (a / (w + 1)) ** 2))); } });
 }
 
 /** Weapon drawn upright, point up. The hand closes around `grip` (0 = point, 1 = end); without it, just below the guard. */
@@ -226,13 +236,13 @@ function shieldOf(spec, name, rig, inks) {
     return { mid, x, up, n };
   };
   const build = (pixels) => {
-    const img = scaled(front, pixels * length * 2), rows = Math.max(24, Math.ceil(pixels * length * 1.8)), columns = Math.max(16, Math.ceil(pixels * wide * 1.8)), bulge = Math.min(wide, length) * 0.2;
+    const full = [pixels * length, pixels * wide], grid = Math.min(1, 128 / pixels), img = scaled(front, full[0] * 2), rows = Math.max(24, Math.ceil(full[0] * 1.8 * (inks ? 1 : grid))), columns = Math.max(16, Math.ceil(full[1] * 1.8 * (inks ? 1 : grid))), detail = !inks && detailOf(rows, columns, full[0] * 2.2, full[1] * 2.2), bulge = Math.min(wide, length) * 0.2;
     // the two sides meet at the edge of the picture
     const far = new Float32Array((rows + 1) * (columns + 1)).fill(99), id = (r, j) => r * (columns + 1) + j, inside = (r, j) => { const X = Math.round(lerp(b[0] + 1, b[2] - 2, j / columns)), Y = Math.round(lerp(b[1] + 1, b[3] - 2, r / rows)); return r > 0 && j > 0 && r < rows && j < columns && front.full.data[(Y * front.full.width + X) * 4 + 3] >= 128; };
     for (let r = 0; r <= rows; r++) for (let j = 0; j <= columns; j++) far[id(r, j)] = inside(r, j) ? Math.min(99, r ? far[id(r - 1, j)] + 1 : 0, j ? far[id(r, j - 1)] + 1 : 0) : 0;
     for (let r = rows; r >= 0; r--) for (let j = columns; j >= 0; j--) far[id(r, j)] = Math.min(far[id(r, j)], r < rows ? far[id(r + 1, j)] + 1 : 0, j < columns ? far[id(r, j + 1)] + 1 : 0);
-    const thick = (u1, t) => Math.min(0.016, (far[id(Math.round(t * rows), Math.round(((u1 + 1) / 2) * columns))] / (pixels * 1.8)) * 1.4), place = (side) => (u1, t) => [(u1 * wide) / 2, (0.5 - t) * length, bulge * (0.5 - 0.85 * u1 * u1 - 0.25 * (2 * t - 1) ** 2) + (side * thick(u1, t)) / 2];
-    const back = behind ? scaled(behind, pixels * length * 2) : plain(img), faces = [T.plate({ img, box: b, rows, columns, place: place(1) })[0], T.plate({ img: back, box: behind ? [behind.box[2], behind.box[1], behind.box[0], behind.box[3]] : b, rows, columns, place: place(-1) })[0]];
+    const thick = (u1, t) => Math.min(0.016, (far[id(Math.round(t * rows), Math.round(((u1 + 1) / 2) * columns))] / (inks ? pixels * 1.8 : rows / length)) * 1.4), place = (side) => (u1, t) => [(u1 * wide) / 2, (0.5 - t) * length, bulge * (0.5 - 0.85 * u1 * u1 - 0.25 * (2 * t - 1) ** 2) + (side * thick(u1, t)) / 2];
+    const back = behind ? scaled(behind, pixels * length * 2) : plain(img), faces = [T.plate({ img, box: b, rows, columns, detail, place: place(1) })[0], T.plate({ img: back, box: behind ? [behind.box[2], behind.box[1], behind.box[0], behind.box[3]] : b, rows, columns, detail, place: place(-1) })[0]];
     return faces.map((mesh) => ({ mesh: T.attach(rig, mesh, 'fore.L'), group: GROUP.shield, bone: 'hips', hangs: true, bias: (yaw) => 0.09 * u * Math.max(0, Math.cos((yaw * Math.PI) / 180)), /* in front of the chin */ pts: (bones) => {
       const h = held(bones), out = new Float32Array(mesh.pos.length);
       for (let i = 0; i < out.length; i += 3) for (let e = 0; e < 3; e++) out[i + e] = h.mid[e] + h.x[e] * mesh.pos[i] + h.up[e] * mesh.pos[i + 1] + h.n[e] * mesh.pos[i + 2];
@@ -262,7 +272,7 @@ function capeOf(spec, name, rig, inks) {
     return [x * (1 + d * (half ? 0.16 : 0.3)) + (half ? 0.012 * d : 0), top(x) - 0.03 - d * length, back(x) - 0.006 - 0.014 * Math.sin((Math.min(1, d * 3) * Math.PI) / 2) - 0.045 * d + 0.01 * d * Math.cos(u * (half ? 7 : 13))];
   };
   const build = (pixels, outfit) => {
-    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: o.box, rows: R, columns: N, place: rest })[0], 'chest'), B = T.B, inv = (M) => T.transpose(M);
+    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: o.box, rows: R, columns: N, detail: !inks && detailOf(R, N, pixels * length * 2.2, ((pixels * length * (o.box[2] - o.box[0])) / (o.box[3] - o.box[1])) * 2.6), place: rest })[0], 'chest'), B = T.B, inv = (M) => T.transpose(M);
     const pts = (bones, pose) => {
       const c = pose.cape || [0, 0, 0], out = new Float32Array(mesh.pos.length), chest = bones[B.chest], hips = bones[B.hips], root = hips.M, limbs = [];
       const inRoot = (p) => T.apply(inv(root), T.sub(p, hips.at)), yawOf = (() => { const m = T.mul(inv(root), chest.M); return (Math.atan2(m[2], m[8]) * 180) / Math.PI; })();
@@ -312,8 +322,8 @@ function capeOf(spec, name, rig, inks) {
 function hairOf(spec, name, rig, inks) {
   const o = objectOf(spec, name, inks), b = o.box, length = spec.length || 0.4, s = length / (b[3] - b[1]), at = spec.at || [0, 0.7, 0.9], lift = spec.lift == null ? 80 : spec.lift, J = rig.joints.neck, tall = 1 - J[1], top = [at[0] * tall * 0.42, J[1] + at[1] * tall, J[2] - at[2] * tall * 0.4];
   const build = (pixels) => {
-    const R = Math.max(24, Math.ceil(pixels * length * 1.8)), N = Math.max(12, Math.ceil(pixels * (b[2] - b[0]) * s * 1.8));
-    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: b, rows: R, columns: N, place: (u, t) => [(u * (b[2] - b[0]) * s) / 2, top[1] - t * length, top[2]] })[0], 'head');
+    const grid = inks ? 1 : Math.min(1, 128 / pixels), across = pixels * (b[2] - b[0]) * s, R = Math.max(24, Math.ceil(pixels * length * 1.8 * grid)), N = Math.max(12, Math.ceil(across * 1.8 * grid)), detail = !inks && detailOf(R, N, pixels * length * 2.2, across * 2.2);
+    const mesh = T.attach(rig, T.plate({ img: scaled(o, pixels * length * 2), box: b, rows: R, columns: N, detail, place: (u, t) => [(u * (b[2] - b[0]) * s) / 2, top[1] - t * length, top[2]] })[0], 'head');
     const pts = (bones, pose, M) => {
       const c = pose.cape || [4, 0, 0, 0], head = bones[T.B.head], out = new Float32Array(mesh.pos.length), eye = [M[6], M[7], M[8]], back = (() => { const v = T.apply(head.M, [0, 0, -1]), l = Math.hypot(v[0], v[2]); return l > 0.2 ? [v[0] / l, 0, v[2] / l] : [0, 0, -1]; })(), side = [-back[2], 0, back[0]];
       let P = T.add(T.apply(head.M, top), head.T);
@@ -334,14 +344,24 @@ function hairOf(spec, name, rig, inks) {
 
 /**
  * Read the sheets of a character.
- * spec: { body: image, sets: { name: image or { image, diagonal, cuts: { gloves, boots } } }, diagonal: image, items: { name: { kind, image, index, ... } }, height: 176 }
+ * spec: { body: image, sets: { name: image or { image, diagonal, cuts: { gloves, boots } } }, diagonal: image, items: { name: { kind, image, index, ... } }, height: 256, or 128 in pixel art }
  * body and sets are turnaround sheets with the same pose; diagonal is the sheet with the four views at 45 degrees (for a better face).
  */
+/**
+ * Where a frame is. a: an entry of a manifest (animations[name], its effects, or a piece in layers), count: frames of the movement, turn and turns: number of
+ * the direction and how many there are. Returns { file, x, y, w, h, left, top } (left and top: from the anchor to its corner), or null when it is empty.
+ */
+function locate(a, count, turn, turns, i) {
+  if (a.rects) { const r = a.rects[turn * count + i]; return r && { file: a.pages ? a.pages[r[0]] : a.file, x: r[1], y: r[2], w: r[3], h: r[4], left: r[5], top: r[6] }; }
+  const each = a.turns || turns, [w, h] = a.cell;
+  return { file: a.pages ? a.pages[Math.floor(turn / each)] : a.file, x: (i % a.columns) * w, y: ((turn % each) * a.lines + Math.floor(i / a.columns)) * h, w, h, left: -a.anchor[0], top: -a.anchor[1] };
+}
+
 function create(spec) {
   if (!spec || !spec.body) throw new Error('figure.create needs { body: image of the turnaround sheet }');
-  const HEIGHT = spec.height == null ? 128 : spec.height;
+  const LOOK = pick(LOOKS, spec.look || 'painted', 'look'), SOFT = !!LOOK.soft, HEIGHT = spec.height == null ? (SOFT ? 256 : 128) : spec.height;
   if (!(HEIGHT >= 24 && HEIGHT <= 512)) throw new Error('height must be from 24 to 512 pixels, got ' + HEIGHT);
-  const LOOK = pick(LOOKS, spec.look || 'painted', 'look'), entry = (v) => (v && v.data ? { image: v } : v), sheets = {}, notes = {};
+  const entry = (v) => (v && v.data ? { image: v } : v), sheets = {}, notes = {};
   const load = (name, e, body) => { if (!e || !e.image || !e.image.data) throw new Error('The sheet "' + name + '" has no image'); const r = need(reader.read(e.image, { views: e.views || spec.views || ['front', 'left', 'back', 'right'] }), 'sheet "' + name + '"'); notes[name] = r.problems; return Object.assign(guides(r, name, body, e.cuts), { diagonal: e.diagonal || null }); };
   const main = entry(spec.body), base = (sheets.body = load('body', Object.assign({ diagonal: spec.diagonal }, main)));
   /** The flat tones of a drawing, and of the place above a row (a face is small: alone it would lose its colours to the clothes). */
@@ -389,7 +409,7 @@ function create(spec) {
     }
     return (g.faces = list);
   };
-  const TILT = 6, UPRIGHT = 5, SWAY = spec.sway == null ? 1 : spec.sway; // the head leans in steps, so that the face is not drawn anew in every frame
+  const TILT = 6, UPRIGHT = 5, SWAY = spec.sway == null ? 1 : spec.sway; // in pixel art the head leans in steps, so that the face is not drawn anew in every frame
   if (!(SWAY >= 0 && SWAY <= 3)) throw new Error('sway must be from 0 (the hair is still) to 3, got ' + spec.sway);
   /**
    * How much each place of a head moves when the hair swings: 0 for the face and everything above and below it, 1 for the tips. A helmet does not swing: in a set of
@@ -429,16 +449,18 @@ function create(spec) {
       const b = bones[T.B.head], M = view.M, e = T.apply(M, T.add(T.apply(b.M, J), b.T)), up = T.apply(M, T.apply(b.M, [0, 1, 0])), to = T.apply(T.transpose(b.M), [M[6], M[7], M[8]]), seen = (-Math.atan2(to[0], to[2]) * 180) / Math.PI, off = (f) => Math.abs(((((seen - f.yaw) % 360) + 540) % 360) - 180);
       let f = list[0]; for (const o of list) if (off(o) < off(f)) f = o;
       if (off(f) > 26) return null;
-      const lean = (Math.atan2(up[0], up[1]) * 180) / Math.PI, angle = Math.abs(lean) < UPRIGHT ? 0 : Math.round(lean / TILT) * TILT;
-      const h = pose && pose.hair && SWAY && hasHair(g) ? T.apply(M, pose.hair).map((v) => v * SWAY * HEIGHT) : [0, 0], most = Math.max(1, HEIGHT * 0.05), sx = Math.round(clamp(h[0], -most, most)), sy = Math.round(clamp(-h[1], -most, most)), key = angle + ',' + sx + ',' + sy + ',' + view.scale;
-      let im = f.small.get(key); if (!im) f.small.set(key, (im = T.miniature(f.img, f.region, { scale, angle, pivot: [f.x, f.y], inside: f.inside, tones: g.tones, sway: sx || sy ? { x: sx, y: sy, of: hairOf1(g, f) } : null })));
+      const lean = (Math.atan2(up[0], up[1]) * 180) / Math.PI, angle = SOFT ? lean : Math.abs(lean) < UPRIGHT ? 0 : Math.round(lean / TILT) * TILT;
+      const h = pose && pose.hair && SWAY && hasHair(g) ? T.apply(M, pose.hair).map((v) => v * SWAY * view.scale) : [0, 0], most = Math.max(1, view.scale * 0.05), step = SOFT ? Number : Math.round, sx = step(clamp(h[0], -most, most)), sy = step(clamp(-h[1], -most, most)), key = angle + ',' + sx + ',' + sy + ',' + view.scale;
+      const how = { scale, angle, pivot: [f.x, f.y], inside: f.inside, tones: g.tones, sway: sx || sy ? { x: sx, y: sy, of: hairOf1(g, f) } : null }; let im;
+      if (SOFT) { if (!f.ready || f.ready.scale !== scale) f.ready = Object.assign(T.cut(f.img, f.region, f.inside, scale), { scale }); im = T.swing(f.ready, how); } else if (!(im = f.small.get(key))) f.small.set(key, (im = T.miniature(f.img, f.region, how)));
       const front = off({ yaw: 0 }) < 80 ? 0.05 : 0; // the chin is always before the collar, as in the drawing: a face does not change when the chest moves
       const half = ((f.region[2] - f.region[0]) * scale) / 2, mid = im.pivot[0] + ((f.region[0] + f.region[2]) / 2 - f.x) * scale * Math.cos((angle * Math.PI) / 180);
       return { x: Math.round(view.x + e[0] * view.scale) - im.pivot[0], y: Math.round(view.y - (e[1] - deep * M[7] * 0.8) * view.scale) - im.pivot[1], // from above, the chin hides a part of the neck
         width: im.width, height: im.height, data: im.data, depth: (i, j) => e[2] + front + (M[7] * (im.pivot[1] - j)) / view.scale + deep * Math.sqrt(Math.max(0, 1 - ((i - mid) / half) ** 2)) };
     };
   };
-  const columns = Math.max(36, Math.ceil(HEIGHT * (LOOK.flat ? 1.2 : 0.6))), make = (g, kind, s) => {
+  // a large picture needs finer paint, and not more points to move
+  const SHAPE = SOFT ? Math.min(HEIGHT, 128) : HEIGHT, columns = Math.max(36, Math.ceil(SHAPE * (LOOK.flat ? 1.2 : 0.75))), make = (g, kind, s) => {
     const S = kind.slice(-1), U = g.r.U, arm = kind[0] === 'a', leg = kind[0] === 'l', over = U * (arm ? 0.019 : 0.013);
     const shape = arm ? { front: g.front.arm(S, over), back: g.back.arm(S, over), side: g.armSide(S), round: 2.3, sides: { [S]: 1 } }
       : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden }
@@ -446,7 +468,8 @@ function create(spec) {
       : { front: g.front.torso(over), back: g.back.torso(over), side: g.skirt, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden, hem: g.robe && g.robe.hem, even: g.robe && g.robe.even, hemEdge: U * 0.009 };
     const o = Object.assign({ rig: g.rig, img: small(g), columns }, shape, s), px = (v) => v * g.H;
     o.from = s.fromY != null ? s.fromY : g.py(s.from); o.to = s.toY != null ? s.toY : g.py(s.to); o.capFrom = s.capFrom ? px(s.capFrom) : 0; o.capTo = s.capTo ? px(s.capTo) : 0;
-    o.rows = Math.max(2, Math.ceil((Math.abs(o.from - o.to) / g.H) * HEIGHT * 1.9));
+    const tall = Math.abs(o.from - o.to) / g.H;
+    o.rows = Math.max(2, Math.ceil(tall * SHAPE * 1.9)); if (SOFT) o.detail = detailOf(o.rows, columns, tall * HEIGHT * 2.2, HEIGHT * (arm || leg ? 0.9 : g.robe ? 2.6 : 2));
     if (leg && g.robe) o.paintY = (y) => Math.max(y, g.shown);
     return { mesh: T.attach(rig, T.tube(o), g.robe && kind === 'torso' ? 'robe' : kind), group: GROUP[kind], bone: BONE[kind] };
   };
@@ -472,8 +495,9 @@ function create(spec) {
   };
   /** A leg that is covered by a robe: it lies deeper, so that nothing of it passes through the cloth, and what is always covered is left out. */
   const under = (p) => {
-    const pos = p.mesh.pos, near = new Float32Array(pos.length / 3), paint = p.mesh.paint.map((q) => q.slice());
-    for (let i = 0; i < near.length; i++) { const y = pos[i * 3 + 1] / u; near[i] = lerp(0.35, 1, smooth(0.1, 0.26, y)); if (y > 0.37) for (const q of paint) q[i * 4 + 3] = 0; }
+    const pos = p.mesh.pos, near = new Float32Array(pos.length / 3), paint = p.mesh.paint.map((q) => q.slice()), F = p.mesh.fine, N = p.mesh.columns;
+    for (let i = 0; i < near.length; i++) { const y = pos[i * 3 + 1] / u; near[i] = lerp(0.35, 1, smooth(0.1, 0.26, y)); if (!F && y > 0.37) for (const q of paint) q[i * 4 + 3] = 0; }
+    if (F) for (let r = 0; r <= F.rows; r++) { const k = r / F.down, a = Math.floor(k), y = lerp(pos[a * N * 3 + 1], pos[Math.min(a + 1, p.mesh.rows) * N * 3 + 1], k - a) / u; if (y > 0.37) for (const q of paint) for (let j = 0; j < F.columns; j++) q[(r * F.columns + j) * 4 + 3] = 0; }
     return Object.assign({}, p, { mesh: Object.assign({}, p.mesh, { near, paint }), bias: -0.14 * u });
   };
   const sheetOf = (name) => pick(sheets, name, 'set');
@@ -499,13 +523,15 @@ function create(spec) {
   const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
   // the body without equipment says how high the ground is, so that a figure and its separate layers always lie in the same place
   const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
-  const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch), tones: d.tones });
-  const look = (o) => Object.assign({ colors: 64, line: [22, 17, 20] }, LOOK.style, o && o.style);
-  /** The finished picture of a frame, with its lines and only the colours of the palette. */
-  const done = (fr, style, pal) => { const im = T.limit(T.finish(fr, style), pal); return LOOK.flat ? T.tidy(im, fr) : im; };
+  const SAMPLES = SOFT ? { soft: true, ss: HEIGHT > 320 ? 2 : 3 } : {};
+  const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch), tones: d.tones, ...SAMPLES });
+  const look = (o) => Object.assign({ colors: SOFT ? 0 : 64, line: [22, 17, 20] }, SOFT ? { width: Math.max(0.75, HEIGHT / 256) } : {}, LOOK.style, o && o.style);
+  /** The finished picture of a frame, with its lines and, when there is a palette, only its colours. */
+  const done = (fr, style, pal) => { const im = T.finish(fr, style); if (pal) T.limit(im, pal); return LOOK.flat ? T.tidy(im, fr) : im; };
   /** The colours of a figure. A third of them is for the head: a face is small, and alone it would lose its colours to the clothes. */
   const paletteOf = (d, pitch, style) => {
     if (d.tones) return d.tones.colors.concat(style.line ? [style.line] : []);
+    if (!style.colors) return null; // all the colours of the drawing
     const all = [0, 45, 90, 180, 270].map((y) => { const fr = shoot(d, motions.STAND, y, pitch); return [T.finish(fr, { line: null }), fr.exact]; }), n = style.colors - 1, part = (want) => all.map(([im, exact]) => { const data = im.data.slice(); for (let q = 0; q < SIZE * SIZE; q++) if (!!(exact && exact[q]) !== want) data[q * 4 + 3] = 0; return { width: SIZE, height: SIZE, data }; });
     const head = T.palette(part(true), Math.round(n * 0.34));
     return head.concat(T.palette(part(false), n - head.length), style.line ? [style.line] : []);
@@ -521,7 +547,8 @@ function create(spec) {
   const still = (o) => {
     const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), d = dress(s.outfit), a = move(s.animation), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'), pitch = camera(s.view), style = look(s);
     const pose = s.pose ? motions.whole(s.pose) : a.at(s.time, yaw, hasOf(d));
-    return canvasOf(done(shoot(d, pose, yaw, pitch), style, paletteOf(d, pitch, style)));
+    const pal = paletteOf(d, pitch, style);
+    return canvasOf(done(shoot(d, pose, yaw, pitch), style, pal));
   };
 
   /** Effects at a time of the movement, on a picture of the same size; what the figure covers is already left out. */
@@ -530,22 +557,23 @@ function create(spec) {
     if (!P) return out;
     const place = (v) => T.place(d.parts, { rig, pose: a.at(v, yaw, has), yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }), w = d.weapon, mid = (k) => w.heel.map((v, e) => lerp(v, w.tip[e], k)), S = HEIGHT;
     const ahead = (z) => (x, y, depth) => { const o = y * SIZE + x; return fr.group[o] < 0 || fr.depth[o] < (z == null ? depth : z) + 0.02; };
-    const put = (im, x, y, keep) => { x = Math.round(x - im.width / 2); y = Math.round(y - im.height / 2); for (let j = 0; j < im.height; j++) for (let q = 0; q < im.width; q++) { const k = (j * im.width + q) * 4, X = x + q, Y = y + j; if (!im.data[k + 3] || X < 0 || Y < 0 || X >= SIZE || Y >= SIZE || (keep && !keep(X, Y))) continue; out.data.set(im.data.subarray(k, k + 4), (Y * SIZE + X) * 4); } };
+    const kept = (name, e) => { const key = name + JSON.stringify(e); return once('fx:' + key, () => fx.effect(name, Object.assign({ smooth: SOFT }, e))); };
+    const put = (im, x, y, keep) => { x = Math.round(x - im.width / 2); y = Math.round(y - im.height / 2); for (let j = 0; j < im.height; j++) for (let q = 0; q < im.width; q++) { const k = (j * im.width + q) * 4, X = x + q, Y = y + j; if (!im.data[k + 3] || X < 0 || Y < 0 || X >= SIZE || Y >= SIZE || (keep && !keep(X, Y))) continue; blend(out.data, (Y * SIZE + X) * 4, im.data, k); } };
     // age of an effect that lasts some milliseconds: 0 to 1, or null
-    const age = (from, life) => { const v = ((t - from) * a.duration) / life; return v >= -1e-6 && v < 1 ? Math.max(0, v) : null; }, full = { width: SIZE, height: SIZE, colors: colors.blade, keep: ahead(null) }, N = 12;
+    const age = (from, life) => { const v = ((t - from) * a.duration) / life; return v >= -1e-6 && v < 1 ? Math.max(0, v) : null; }, full = { width: SIZE, height: SIZE, colors: colors.blade, keep: ahead(null), smooth: SOFT }, N = 12;
     if (w && P.trail) {
       const [t0, t1] = P.trail, long = 125 / a.duration, from = Math.max(t0, t - long), to = Math.min(t, t1);
       if (to - from > 0.01) { const path = []; for (let k = 0; k <= 18; k++) { const s = place(lerp(from, to, k / 18)); path.push([s.point('tool', w.staff ? mid(0.62) : w.heel), s.point('tool', w.tip)]); } put(fx.trail(path, full), SIZE / 2, SIZE / 2); }
     }
     if (w && P.pierce != null) { const v = age(P.pierce, 150); if (v != null) { const s = place(P.pierce + 0.02), p = s.point('tool', mid(-0.4)), q = s.point('tool', mid(1.45)); put(fx.pierce(p, q, v, Object.assign({ thick: S * 0.03 }, full)), SIZE / 2, SIZE / 2); } }
-    if (P.hit && (P.hit.on === 'shield' ? d.shield : w)) { const h = P.hit, v = age(h.time, 330); if (v != null) { const o = place(h.time), p = h.on === 'shield' ? o.seen(d.shield.middle(o.bones)) : o.point('tool', mid(h.at)), e = fx.impact({ size: Math.max(16, Math.round(S * h.size)), frames: N, colors: colors.hit, sparks: h.sparks, tilt: h.tilt, seed: 5 }); put(e.frames[Math.floor(v * N)], p[0], p[1]); } }
+    if (P.hit && (P.hit.on === 'shield' ? d.shield : w)) { const h = P.hit, v = age(h.time, 330); if (v != null) { const o = place(h.time), p = h.on === 'shield' ? o.seen(d.shield.middle(o.bones)) : o.point('tool', mid(h.at)), e = kept('impact', { size: Math.max(16, Math.round(S * h.size)), frames: N, colors: colors.hit, sparks: h.sparks, tilt: h.tilt, seed: 5 }); put(e.frames[Math.floor(v * N)], p[0], p[1]); } }
     for (const [s0, D] of P.steps || []) {
       const since = a.loop ? t - s0 - Math.floor(t - s0) : t - s0, v = (since * a.duration) / 330, size = Math.max(16, Math.round(S * 0.41));
       if (v < 0 || v >= 1) continue;
       const J = rig.joints.ankle, p = place(s0).point('foot.' + D, [J[0] * (D === 'L' ? 1 : -1), 0, J[2]]), M = T.camera(yaw, pitch), back = a.way * (rig.stride || 1) * since * S; // the dust stays on the ground while the figure goes on
-      put(fx.dust({ size, frames: N, puffs: 6, seed: s0 * 10 + 3, colors: colors.ground }).frames[Math.floor(v * N)], p[0] - M[2] * back, p[1] + M[5] * back - size * 0.3, ahead(p[2] - 0.1));
+      put(kept('dust', { size, frames: N, puffs: 6, seed: s0 * 10 + 3, colors: colors.ground }).frames[Math.floor(v * N)], p[0] - M[2] * back, p[1] + M[5] * back - size * 0.3, ahead(p[2] - 0.1));
     }
-    if (P.fall != null) { const v = age(P.fall, 400); if (v != null) { const size = Math.round(S * 0.85), p = place(Math.min(1, P.fall + 0.05)).point('chest', [0, lerp(rig.joints.hips[1], rig.joints.neck[1], 0.45), 0]); put(fx.dust({ size, frames: N, puffs: 12, seed: 9, colors: colors.ground }).frames[Math.floor(v * N)], p[0], p[1] - size * 0.24, ahead(p[2] - 0.05)); } }
+    if (P.fall != null) { const v = age(P.fall, 400); if (v != null) { const size = Math.round(S * 0.85), p = place(Math.min(1, P.fall + 0.05)).point('chest', [0, lerp(rig.joints.hips[1], rig.joints.neck[1], 0.45), 0]); put(kept('dust', { size, frames: N, puffs: 12, seed: 9, colors: colors.ground }).frames[Math.floor(v * N)], p[0], p[1] - size * 0.24, ahead(p[2] - 0.05)); } }
     return out;
   };
 
@@ -559,35 +587,64 @@ function create(spec) {
     return out;
   };
   /**
-   * Put the frames together. list: [{ file, animation, frames: [trimmed] }], one entry for each direction. The files of an animation have the same cell, as
-   * small as its largest frame; with alone, each file has its own. A sheet wider than maxSize goes on in the next row: frame i of the direction number r is
-   * in the column i % columns and in the row r * lines + floor(i / columns).
+   * The frames of a file without the empty space around them, each one once: { pages: [Canvas], rects }. rects has an entry for each frame, one direction
+   * after the other: [page, x, y, width, height, left, top], where left and top go from the anchor to the corner of the frame; null is an empty frame.
    */
-  const assemble = (list, p, alone) => {
-    const files = {}, grid = {}, warnings = new Set(), pad = p.s.padding, sets = new Map();
-    for (const e of list) { const k = alone ? e.file : e.animation; if (!sets.has(k)) sets.set(k, []); sets.get(k).push(e); }
-    for (const [key, mine] of sets) {
-      const count = mine[0].frames.length, b = [SIZE, SIZE, -1, -1];
-      for (const e of mine) for (const c of e.frames) if (c) { b[0] = Math.min(b[0], c.x); b[1] = Math.min(b[1], c.y); b[2] = Math.max(b[2], c.x + c.w - 1); b[3] = Math.max(b[3], c.y + c.h - 1); }
-      if (b[2] < 0) continue;
-      if (b[0] <= 0 || b[1] <= 0 || b[2] >= SIZE - 1 || b[3] >= SIZE - 1) warnings.add('The animation "' + mine[0].animation + '" leaves the space of the picture and was cut: use smaller values for root, or a shorter weapon.');
-      const x0 = b[0] - pad, y0 = b[1] - pad, w = b[2] - b[0] + 1 + pad * 2, h = b[3] - b[1] + 1 + pad * 2, columns = Math.max(1, Math.min(count, Math.floor(p.s.maxSize / w))), rows = Math.ceil(count / columns);
-      grid[key] = { cell: [w, h], anchor: [SIZE / 2 - x0, GROUND - y0], columns, lines: rows };
-      for (const file of new Set(mine.map((e) => e.file))) {
-        const dirs = mine.filter((e) => e.file === file);
-        if (!dirs.some((e) => e.frames.some(Boolean))) continue;
-        const out = new Canvas(w * columns, h * rows * dirs.length, { mode: 'pixel' });
-        dirs.forEach((e, r) => e.frames.forEach((c, i) => { if (!c) return; const X = (i % columns) * w + c.x - x0, Y = (r * rows + Math.floor(i / columns)) * h + c.y - y0; for (let y = 0; y < c.h; y++) out.data.set(c.data.subarray(y * c.w * 4, (y + 1) * c.w * 4), ((Y + y) * out.width + X) * 4); }));
-        if (out.height > p.s.maxSize) warnings.add(file + ' is ' + out.width + 'x' + out.height + ', more than ' + p.s.maxSize + ' pixels: some devices cannot load it. Use a smaller height or fps, or fewer directions in each call.');
-        files[file] = out;
-      }
-    }
-    return { files, grid, warnings: [...warnings] };
+  const packed = (dirs, pad, max) => {
+    const all = dirs.flatMap((e) => e.frames), seen = new Map(), one = [], at = all.map((c) => {
+      if (!c) return -1;
+      let n = c.w * 31 + c.h; for (let i = 0; i < c.data.length; i += 4) n = (Math.imul(n, 16777619) ^ (c.data[i] | (c.data[i + 1] << 8) | (c.data[i + 2] << 16) | (c.data[i + 3] << 24))) | 0;
+      const same = seen.get(n) || seen.set(n, []).get(n), old = same.find((e) => e.c.w === c.w && e.c.h === c.h && e.c.data.every((v, i) => v === c.data[i])); if (old) return old.id;
+      const e = { c, id: one.length, w: c.w + pad * 2, h: c.h + pad * 2 }; same.push(e); one.push(e); return e.id;
+    });
+    const tall = one.slice().sort((a, b) => b.h - a.h || b.w - a.w || a.id - b.id);
+    const widest = Math.max(...one.map((e) => e.w)), side = Math.sqrt(one.reduce((n, e) => n + e.w * e.h, 0));
+    const shelves = (W) => { // the highest first, side by side
+      const r = { W, place: [], sizes: [] }; let x = 0, y = 0, h = 0, page = 0, w = 0; const end = () => { if (h) r.sizes.push([w, y + h]); };
+      for (const e of tall) { if (x && x + e.w > W) { x = 0; y += h; h = 0; } if (y && y + e.h > max) { r.sizes.push([w, y]); page++; x = y = h = w = 0; } r.place[e.id] = [page, x, y]; x += e.w; h = Math.max(h, e.h); w = Math.max(w, x); }
+      end(); r.area = r.sizes.reduce((n, s) => n + s[0] * s[1], 0); return r;
+    };
+    let best = null; for (let k = 0.7; k <= 1.9; k += 0.06) { const r = shelves(Math.min(Math.max(widest, Math.round(side * k)), Math.max(widest, max))); if (!best || r.sizes.length < best.sizes.length || (r.sizes.length === best.sizes.length && r.area < best.area)) best = r; }
+    const pages = best.sizes.map(([w, h]) => new Canvas(w, h, { mode: 'pixel' }));
+    for (const e of one) { const [n, x, y] = best.place[e.id], out = pages[n]; for (let j = 0; j < e.c.h; j++) out.data.set(e.c.data.subarray(j * e.c.w * 4, (j + 1) * e.c.w * 4), ((y + pad + j) * out.width + x + pad) * 4); }
+    return { pages, rects: all.map((c, i) => (c ? [...best.place[at[i]], c.w + pad * 2, c.h + pad * 2, c.x - pad - SIZE / 2, c.y - pad - GROUND] : null)) };
   };
+  /**
+   * Put the frames together. list: [{ file, animation, frames: [trimmed] }], one entry for each direction. Each file has a cell as small as its largest
+   * frame. A sheet wider than maxSize goes on in the next row, and one that is taller goes on in another file: frame i of the direction number r is in
+   * pages[floor(r / turns)], in the column i % columns and in the row (r % turns) * lines + floor(i / columns).
+   * With p.s.pack there is no grid: see packed().
+   * Returns { files, sheets: Map of file -> { file, cell, anchor, columns, lines, pages?, turns? } or { file, rects, pages? }, warnings }.
+   */
+  const assemble = (list, p) => {
+    const files = {}, sheets = new Map(), warnings = new Set(), pad = p.s.padding, sets = new Map(), max = p.s.maxSize;
+    for (const e of list) { if (!sets.has(e.file)) sets.set(e.file, []); sets.get(e.file).push(e); }
+    for (const [file, dirs] of sets) {
+      const count = dirs[0].frames.length, b = [SIZE, SIZE, -1, -1];
+      for (const e of dirs) for (const c of e.frames) if (c) { b[0] = Math.min(b[0], c.x); b[1] = Math.min(b[1], c.y); b[2] = Math.max(b[2], c.x + c.w - 1); b[3] = Math.max(b[3], c.y + c.h - 1); }
+      if (b[2] < 0) continue;
+      if (b[0] <= 0 || b[1] <= 0 || b[2] >= SIZE - 1 || b[3] >= SIZE - 1) warnings.add('The animation "' + dirs[0].animation + '" leaves the space of the picture and was cut: use smaller values for root, or a shorter weapon.');
+      const big = (page, im) => { if (Math.max(im.width, im.height) > max) warnings.add(page + ' is ' + im.width + 'x' + im.height + ', more than ' + max + ' pixels: some devices cannot load it. Use a smaller height' + (p.s.pack ? '.' : ' or fps, or "pack": true.')); }, named = (n) => (n ? file.replace(/\.png$/, '_' + (n + 1) + '.png') : file);
+      if (p.s.pack) {
+        const r = packed(dirs, pad, max), pages = r.pages.map((im, n) => { files[named(n)] = im; big(named(n), im); return named(n); });
+        sheets.set(file, Object.assign({ file }, pages.length > 1 ? { pages } : {}, { rects: r.rects })); continue;
+      }
+      const x0 = b[0] - pad, y0 = b[1] - pad, w = b[2] - b[0] + 1 + pad * 2, h = b[3] - b[1] + 1 + pad * 2, columns = Math.max(1, Math.min(count, Math.floor(max / w))), lines = Math.ceil(count / columns), turns = Math.max(1, Math.min(dirs.length, Math.floor(max / (h * lines)))), pages = [];
+      for (let r0 = 0; r0 < dirs.length; r0 += turns) {
+        const mine = dirs.slice(r0, r0 + turns), out = new Canvas(w * columns, h * lines * mine.length, { mode: 'pixel' }), page = named(pages.length);
+        mine.forEach((e, r) => e.frames.forEach((c, i) => { if (!c) return; const X = (i % columns) * w + c.x - x0, Y = (r * lines + Math.floor(i / columns)) * h + c.y - y0; for (let y = 0; y < c.h; y++) out.data.set(c.data.subarray(y * c.w * 4, (y + 1) * c.w * 4), ((Y + y) * out.width + X) * 4); }));
+        big(page, out); files[page] = out; pages.push(page);
+      }
+      sheets.set(file, Object.assign({ file, cell: [w, h], anchor: [SIZE / 2 - x0, GROUND - y0], columns, lines }, pages.length > 1 ? { pages, turns } : {}));
+    }
+    return { files, sheets, warnings: [...warnings] };
+  };
+  /** The names of the movements that render() and layers() make with these options. */
+  const movements = (o) => (o && o.animations) || Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || Object.values(items).some((e) => e.kind === 'shield'));
   const plan = (o, more) => {
-    const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 4096 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
+    const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 4096 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize', 'pack'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
     if (odd1.length) throw new Error('Unknown option: ' + odd1.join(', ') + ' (have ' + known.join(', ') + ')');
-    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = s.animations || Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || Object.values(items).some((e) => e.kind === 'shield'));
+    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = movements(s);
     if (!(s.fps >= 4 && s.fps <= 60)) throw new Error('fps must be from 4 to 60, got ' + s.fps);
     return { s, pitch, dirs, yaws: dirs.map((d) => pick(YAW, d, 'direction')), anims: names.map((n) => Object.assign({}, move(n), move(n).frames(s.fps))), colors: Object.assign({ blade: 'steel', hit: 'ember', ground: 'dust' }, s.colors), style: look(s) };
   };
@@ -604,12 +661,12 @@ function create(spec) {
     const points = Object.fromEntries(p.dirs.map((dir, i) => { const e = T.place(d.parts, { rig, pose: a.at(time, p.yaws[i], has), yaw: p.yaws[i], pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }), q = at === 'shield' && d.shield ? e.seen(d.shield.middle(e.bones)) : e.point(!right ? 'hand.L' : at === 'weapon' ? 'tool' : 'hand.R', spot); return [dir, [Math.round(q[0] - SIZE / 2), Math.round(q[1] - GROUND)]]; }));
     return { event: { frame, points } };
   };
-  const manifest = (p, made, more) => Object.assign({ height: HEIGHT, view: typeof p.s.view === 'number' ? p.pitch : p.s.view, directions: p.dirs, animations: Object.fromEntries(p.anims.map((a) => [a.name, Object.assign({ frames: a.count, ms: a.ms, loop: a.loop }, made.grid[a.name], moveOf(p, a))])) }, more);
+  const manifest = (p, more) => Object.assign({ height: HEIGHT, smooth: SOFT, view: typeof p.s.view === 'number' ? p.pitch : p.s.view, directions: p.dirs, animations: Object.fromEntries(p.anims.map((a) => [a.name, Object.assign({ frames: a.count, ms: a.ms, loop: a.loop }, moveOf(p, a))])) }, more);
 
   /**
    * Sprite sheets of an outfit. o: { outfit, name='figure', view: side, rpg, isometric or degrees, directions: 1, 2, 4, 8 or a list, animations: [names],
    * fps=20: more frames for a second make the movement smoother and the sheets larger, effects=true, colors: { blade, hit, ground }, style: { colors=64, line },
-   * padding=1, maxSize=4096 } -> { files: { 'name_attack.png': Canvas, 'name_attack_fx.png': Canvas }, manifest, warnings }
+   * padding=1, maxSize=4096, pack=false: without a grid, and without empty space } -> { files: { 'name_attack.png': Canvas, 'name_attack_fx.png': Canvas }, manifest, warnings }
    */
   const render = (o) => {
     const p = plan(o, ['outfit', 'effects', 'colors']), d = dress(p.s.outfit), name = p.s.name || 'figure', pal = paletteOf(d, p.pitch, p.style), list = [];
@@ -618,16 +675,18 @@ function create(spec) {
       list.push(body); if (fx1) list.push(extra);
       for (const t of a.times) { const fr = shoot(d, a.at(t, yaw, hasOf(d)), yaw, p.pitch); body.frames.push(trim(done(fr, p.style, pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
     });
-    const made = assemble(list, p), info = manifest(p, made, { name, outfit: p.s.outfit || {} });
-    for (const a of p.anims) Object.assign(info.animations[a.name], eventOf(p, a, d, hasOf(d)));
-    for (const a of p.anims) { info.animations[a.name].file = name + '_' + a.name + '.png'; if (made.files[name + '_' + a.name + '_fx.png']) info.animations[a.name].effects = name + '_' + a.name + '_fx.png'; }
+    const made = assemble(list, p), info = manifest(p, { name, outfit: p.s.outfit || {} });
+    for (const a of p.anims) { const extra = made.sheets.get(name + '_' + a.name + '_fx.png'); Object.assign(info.animations[a.name], made.sheets.get(name + '_' + a.name + '.png'), eventOf(p, a, d, hasOf(d)), extra ? { effects: extra } : {}); }
     return { files: made.files, manifest: info, warnings: made.warnings };
   };
 
   /** Picture of one piece alone, in the middle of size x size pixels, for a drop on the ground or an inventory. outfit: { chest: 'iron' } or { items: ['sword'] } */
-  const icon = (outfit, size = 48) => {
+  const icon = (outfit, size = SOFT ? 96 : 48) => {
     if (!(size >= 16 && size <= 256)) throw new Error('An icon must have from 16 to 256 pixels, got ' + size);
-    const [slot, name] = outfit.items ? ['item', outfit.items[0]] : Object.entries(outfit)[0] || [], room = size - 4, style = look(), list = [], out = new Canvas(size, size, { mode: 'pixel' });
+    return SOFT ? fx.reduce(draft(outfit, size * 3, 3), 3) : draft(outfit, size, 1);
+  };
+  const draft = (outfit, size, line) => {
+    const [slot, name] = outfit.items ? ['item', outfit.items[0]] : Object.entries(outfit)[0] || [], room = size - 4 * line, style = look(), list = [], out = new Canvas(size, size, { mode: 'pixel' });
     if (slot === 'item') {
       const { object: o } = pick(items, name, 'item'), [x0, y0, x1, y1] = o.box, w = x1 - x0, h = y1 - y0, angle = h > w * 2.2 ? 45 : 0, c = Math.SQRT1_2; // what is long lies across the picture
       const im = T.miniature(o.full, o.box, { scale: room / (angle ? (w + h) * c : Math.max(w, h)), angle, pivot: [(x0 + x1) / 2, (y0 + y1) / 2], tones: o.tones });
@@ -646,14 +705,14 @@ function create(spec) {
         const mid = (y) => { const [a, b] = arm(y); return (a + b) / 2; }, lo = Math.round(lerp(top, low, 0.75)), edge = []; for (let y = top; y <= low; y++) edge.push(arm(y)); const x0 = Math.floor(Math.min(...edge.map((e) => e[0]))), x1 = Math.ceil(Math.max(...edge.map((e) => e[1])));
         return trim(T.miniature(g.full, [x0, top, x1, low], { scale: k * HEIGHT / g.H, angle: (Math.atan2(mid(lo) - mid(top), lo - top) * 180) / Math.PI, pivot: [(x0 + x1) / 2, (top + low) / 2], inside: (x, y) => { const e = edge[y - top]; return !!e && x >= e[0] && x <= e[1]; }, tones: g.tones }));
       })) : (k) => {
-        const d = dress(whole(slot, name)), height = HEIGHT * k, S = Math.ceil(height * 1.3) * 2, fr = T.frame(d.slots[slot], { rig, pose: motions.STAND, yaw: 25, pitch: 12, height, size: S, ground: Math.round(S * 0.6), low: 0, tones: d.tones }), im = T.finish(fr, { line: null });
+        const d = dress(whole(slot, name)), height = HEIGHT * k, S = Math.ceil(height * 1.3) * 2, fr = T.frame(d.slots[slot], { rig, pose: motions.STAND, yaw: 25, pitch: 12, height, size: S, ground: Math.round(S * 0.6), low: 0, tones: d.tones, ...(SOFT ? { soft: true, ss: 1 } : {}) }), im = T.finish(fr, { line: null, width: 2, sharp: 0.3 });
         return [trim(LOOK.flat ? T.tidy(im, fr) : im)];
       }, wide = (l) => Math.max(l.reduce((n, e) => n + e.w, l.length * 2 - 2), ...l.map((e) => e.h));
       let k = room / wide(see(1)); for (let n = 0; n < 8 && !list.length; n++, k *= 0.97) { const l = see(k); if (wide(l) <= room) list.push(...l); }
     }
     let x = Math.round((size - list.reduce((n, e) => n + e.w, list.length * 2 - 2)) / 2); const D = out.data, solid = (X, Y) => X >= 0 && Y >= 0 && X < size && Y < size && D[(Y * size + X) * 4 + 3] > 0;
     for (const e of list) { const y = Math.round((size - e.h) / 2); for (let r = 0; r < e.h; r++) D.set(e.data.subarray(r * e.w * 4, (r + 1) * e.w * 4), ((y + r) * size + x) * 4); x += e.w + 2; }
-    if (style.line) { const edge = []; for (let Y = 0; Y < size; Y++) for (let X = 0; X < size; X++) if (!solid(X, Y) && (solid(X - 1, Y) || solid(X + 1, Y) || solid(X, Y - 1) || solid(X, Y + 1))) edge.push((Y * size + X) * 4); for (const q of edge) D.set([...style.line, 255], q); }
+    for (let n = 0; style.line && n < line; n++) { const edge = []; for (let Y = 0; Y < size; Y++) for (let X = 0; X < size; X++) if (!solid(X, Y) && (solid(X - 1, Y) || solid(X + 1, Y) || solid(X, Y - 1) || solid(X, Y + 1))) edge.push((Y * size + X) * 4); for (const q of edge) D.set([...style.line, 255], q); }
     return out;
   };
   // where the gloves and the boots begin depends on the sleeves and the trousers; a piece ends where its own set does
@@ -665,7 +724,7 @@ function create(spec) {
    * items of the figure, not on what is asked for: pieces that are made in another call fit. A movement that is different with something in the hands comes
    * more than once: "walk" has free hands, "walk@weapon", "walk@shield", "walk@weapon+shield" and "walk@staff" are for whoever wears layers with these
    * stances. The game takes the first one that exists: all the stances, the one of the weapon, the one of the shield, none.
-   * o: { sets: [names], items: [names], body: true, icons: 48 (pixels, 0 = none), name, view, directions, animations, fps, effects, colors, style, padding, maxSize }
+   * o: { sets: [names], items: [names], body: true, icons: 96, or 48 in pixel art (pixels, 0 = none), name, view, directions, animations, fps, effects, colors, style, padding, maxSize, pack=true }
    * -> { files, manifest: { layers: { chest_iron: { slot, piece, icon, animations: { walk: { file, cell, anchor, columns, lines } } } }, order }, warnings }
    */
   const staffHas = () => {
@@ -673,7 +732,7 @@ function create(spec) {
     return { staff: Math.max(...Object.values(items).filter((e) => e.staff).map((e) => e.below)), wide: wideOf(names), girth: T.girth(rig, worn.flatMap((d) => d.slots.chest.slice(0, 1)).map((q) => q.mesh), worn.flatMap((d) => d.slots.legs).map((q) => q.mesh)) };
   };
   const layers = (o) => {
-    const p = plan(Object.assign({ body: true, icons: 48 }, o), ['sets', 'items', 'body', 'icons', 'effects', 'colors']), name = p.s.name ? p.s.name + '_' : '', names = (p.s.body ? ['body'] : []).concat((p.s.sets || Object.keys(sheets)).filter((n) => n !== 'body')), things = p.s.items || Object.keys(items), list = [], info = {}, icons = {};
+    const p = plan(Object.assign({ body: true, pack: true, icons: SOFT ? 96 : 48 }, o), ['sets', 'items', 'body', 'icons', 'effects', 'colors']), name = p.s.name ? p.s.name + '_' : '', names = (p.s.body ? ['body'] : []).concat((p.s.sets || Object.keys(sheets)).filter((n) => n !== 'body')), things = p.s.items || Object.keys(items), list = [], info = {}, icons = {};
     names.forEach(sheetOf); things.forEach((n) => pick(items, n, 'item'));
     if (!names.length && !things.length) throw new Error('layers: there is nothing to make: choose sets, items or the body');
     const nude = dress({}), others = (slot) => Object.entries(nude.slots).filter(([k]) => k !== slot).flatMap((e) => e[1]), half = Math.max(8, p.style.colors >> 1);
@@ -692,14 +751,26 @@ function create(spec) {
       return list;
     };
     const sets1 = new Map(), rest = (slot) => { if (!sets1.has(slot)) sets1.set(slot, others(slot)); return sets1.get(slot); };
+    /** In which order the game draws the slots in a direction, from back to front. */
+    const orderOf = (yaw) => {
+      const a = (yaw * Math.PI) / 180, near = Math.cos(a) * 0.6 - Math.sin(a) * 0.8 > -0.2 /* the side of the shield */, away = Math.cos(a) < -0.3;
+      return [...(near ? [] : ['shield']), ...(away ? ['weapon', 'legs', 'boots', 'chest', 'head', 'weapon+', 'gloves', 'hip', 'hip+', 'cape', 'cape+', 'hair', 'hair+'] : ['hair', 'cape', 'hip', 'legs', 'boots', 'chest', 'cape+', 'head', 'hair+', 'hip+', 'weapon', 'weapon+', 'gloves']), ...(near ? ['shield', 'shield+'] : ['shield+'])];
+    };
+    /** For the clean edges of a layer: which parts of its picture are its own, and which ones the game draws after it. See finish(). */
+    const laters = new Map(), laterThan = (L, yaw) => {
+      const key = L.id + ':' + yaw; let list = laters.get(key); if (list) return list;
+      const order = orderOf(yaw), at = order.indexOf(L.slot), over = order.indexOf(L.slot + '+');
+      laters.set(key, (list = Object.entries(nude.slots).filter(([k]) => k !== L.slot).flatMap(([k, parts]) => parts.map(() => (order.indexOf(k) < at ? 0 : over < 0 || order.indexOf(k) > over ? 2 : 3))).concat(L.mine.map(() => 1))));
+      return list;
+    };
     /** All the layers in one pose: fn(layer, picture with only its pixels and the line around it where there is nothing else) */
     const poses = (mine, pose, yaw, style, fn) => {
       const bent = new Map(), low = groundOf(pose, yaw, p.pitch, bent), under = new Map();
       for (const L of mine) {
         const base = rest(L.slot), parts = base.concat(L.mine), n = base.length;
         if (!under.has(L.slot)) under.set(L.slot, { parts: n, saved: null });
-        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot), tones: L.tones }), im = L.tones ? done(fr, style, L.pal) : T.finish(fr, style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
-        for (let y = B[1]; y <= B[3]; y++) for (let x = B[0]; x <= B[2]; x++) {
+        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot), tones: L.tones, ...SAMPLES }), im = L.tones ? done(fr, style, L.pal) : T.finish(fr, SOFT ? Object.assign({ own: laterThan(L, yaw) }, style) : style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
+        if (!SOFT) for (let y = B[1]; y <= B[3]; y++) for (let x = B[0]; x <= B[2]; x++) {
           const q = y * SIZE + x;
           if (D[q * 4 + 3] && !(fr.group[q] >= 0 ? own1(q) : (x > 0 && own1(q - 1)) || (x < SIZE - 1 && own1(q + 1)) || (y > 0 && own1(q - SIZE)) || (y < SIZE - 1 && own1(q + SIZE)))) D[q * 4 + 3] = 0;
         }
@@ -716,14 +787,14 @@ function create(spec) {
       const B = im.box, D = im.data, over = { width: SIZE, height: SIZE, box: B, data: new Uint8ClampedArray(D.length) };
       for (let y = Math.max(NEAR, B[1]); y <= Math.min(SIZE - 1 - NEAR, B[3]); y++) for (let x = Math.max(NEAR, B[0]); x <= Math.min(SIZE - 1 - NEAR, B[2]); x++) {
         const q = y * SIZE + x; if (!D[q * 4 + 3]) continue;
-        let z = fr.group[q] >= 0 ? fr.depth[q] : -Infinity; if (z === -Infinity) for (const d of [-1, 1, -SIZE, SIZE]) if (fr.group[q + d] >= 0) z = Math.max(z, fr.depth[q + d]); // the line around it
+        let z = im.z ? im.z[q] : fr.group[q] >= 0 ? fr.depth[q] : -Infinity; if (z === -Infinity && !im.z) for (const d of [-1, 1, -SIZE, SIZE]) if (fr.group[q + d] >= 0) z = Math.max(z, fr.depth[q + d]); // the line around it
         const near = rings.find((r) => nude.group[q + r[1]] >= 0);
-        if (near && z > nude.depth[q + near[1]]) { over.data.set(D.subarray(q * 4, q * 4 + 4), q * 4); D[q * 4 + 3] = 0; }
+        if (near && z > nude.depth[q + near[1]]) { over.data.set(D.subarray(q * 4, q * 4 + 4), q * 4); if (im.over) over.data[q * 4 + 3] = im.over[q]; D[q * 4 + 3] = 0; }
       }
       return over;
     };
     const seen = new Map(all.map((L) => [L, []]));
-    if (!LOOK.flat) {
+    if (!LOOK.flat && p.style.colors) {
       for (const yaw of [0, 90, 180, 270]) poses(all, motions.STAND, yaw, { line: null }, (L, im) => seen.get(L).push(im));
       for (const L of all) L.pal = T.palette(seen.get(L), half).concat(p.style.line ? [p.style.line] : []);
     }
@@ -742,7 +813,7 @@ function create(spec) {
           for (const t of a.times) {
             const pose = a.at(t, yaw, has); let body = null;
             poses(mine, pose, yaw, p.style, (L, im, fr) => {
-              if (!L.tones && L.pal.length) T.limit(im, L.pal);
+              if (!L.tones && L.pal) T.limit(im, L.pal);
               if (before.has(L)) { body = body || shoot(nude, pose, yaw, p.pitch); before.get(L).frames.push(trim(split(im, fr, body))); }
               row.get(L).frames.push(trim(im));
             });
@@ -754,12 +825,13 @@ function create(spec) {
       }
     }
     // sheets that came out equal (a head does not know what the hands hold) are written once
-    const made = assemble(list, p, true), twins = new Map(), first = {}, equal = (a, b) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i]);
-    for (const [file, im] of Object.entries(made.files)) {
-      let h = im.width * 31 + im.height; for (let i = 0; i < im.data.length; i += 4) h = (Math.imul(h, 16777619) ^ (im.data[i] | (im.data[i + 1] << 8) | (im.data[i + 2] << 16) | (im.data[i + 3] << 24))) | 0;
-      const k = h + ':' + made.grid[file].anchor, twin = twins.get(k); if (twin && equal(made.files[twin], im)) { first[file] = twin; delete made.files[file]; } else twins.set(k, file);
+    const made = assemble(list, p), twins = new Map(), same1 = (a, b) => a.width === b.width && a.height === b.height && a.data.every((v, i) => v === b.data[i]);
+    for (const [file, s1] of made.sheets) {
+      const pages = s1.pages || [file]; let h = list.find((e) => e.file === file).animation + JSON.stringify(s1.rects || s1.anchor); for (const f of pages) { const im = made.files[f]; let n = im.width * 31 + im.height; for (let i = 0; i < im.data.length; i += 4) n = (Math.imul(n, 16777619) ^ (im.data[i] | (im.data[i + 1] << 8) | (im.data[i + 2] << 16) | (im.data[i + 3] << 24))) | 0; h += ':' + n; }
+      const twin = twins.get(h), old = twin && (twin.pages || [twin.file]);
+      if (twin && old.every((f, i) => same1(made.files[f], made.files[pages[i]]))) { for (const f of pages) delete made.files[f]; made.sheets.set(file, twin); } else twins.set(h, s1);
     }
-    const sheet = (file) => (made.grid[file] ? Object.assign({ file: first[file] || file }, made.grid[file]) : null);
+    const sheet = (file) => (made.sheets.has(file) ? Object.assign({}, made.sheets.get(file)) : null);
     for (const L of all) {
       info[L.id] = Object.assign({ slot: L.slot, piece: L.piece }, L.stance ? { stance: L.stance } : {}, { animations: {} });
       if (p.s.icons && L.piece !== 'body') { info[L.id].icon = name + L.id + '_icon.png'; icons[info[L.id].icon] = icon(L.outfit.items ? L.outfit : { [L.slot]: L.piece }, p.s.icons); }
@@ -771,15 +843,14 @@ function create(spec) {
     }
     const moves1 = Object.fromEntries(grounds.map(({ key, a, has }) => { const e = sheet(fileOf(null, key, a) + '_fx.png'); return [at(key, a), Object.assign({ frames: a.count, ms: a.ms, loop: a.loop }, moveOf(p, a), e ? { effects: e } : {}, eventOf(p, a, nude, has))]; }));
     // what hangs behind is drawn first when the figure looks at the camera, and last when it looks away; "cape+" is the part of the cape before the body
-    const near = (d) => { const a = (YAW[d] * Math.PI) / 180; return Math.cos(a) * 0.6 - Math.sin(a) * 0.8 > -0.2; }, away = (d) => Math.cos((YAW[d] * Math.PI) / 180) < -0.3; // near: the side of the shield
-    const order = Object.fromEntries(p.dirs.map((d) => [d, [...(near(d) ? [] : ['shield']), ...(away(d) ? ['weapon', 'legs', 'boots', 'chest', 'head', 'weapon+', 'gloves', 'hip', 'hip+', 'cape', 'cape+', 'hair', 'hair+'] : ['hair', 'cape', 'hip', 'legs', 'boots', 'chest', 'cape+', 'head', 'hair+', 'hip+', 'weapon', 'weapon+', 'gloves']), ...(near(d) ? ['shield', 'shield+'] : ['shield+'])]]));
-    return { files: Object.assign(made.files, icons), manifest: Object.assign(manifest(p, made), { animations: moves1, layers: info, order }), warnings: made.warnings, notes: same.length ? ['no helmet in ' + same.join(', ') + ': the character keeps its own head'] : [] };
+    const order = Object.fromEntries(p.dirs.map((d, i) => [d, orderOf(p.yaws[i])]));
+    return { files: Object.assign(made.files, icons), manifest: Object.assign(manifest(p), { animations: moves1, layers: info, order }), warnings: made.warnings, notes: same.length ? ['no helmet in ' + same.join(', ') + ': the character keeps its own head'] : [] };
   };
 
-  return { rig, sheets, items: Object.keys(items), notes, height: HEIGHT, dress, still, render, layers, icon, motion: move, size: SIZE, ground: GROUND,
+  return { rig, sheets, items: Object.keys(items), notes, height: HEIGHT, dress, still, render, layers, movements, icon, motion: move, size: SIZE, ground: GROUND,
     /** Where the middle of the head is in the picture of still(): [x, y] */
     headAt: (o) => { const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'); return T.place(dress(s.outfit).parts, { rig, pose: move(s.animation).at(s.time, yaw), yaw, pitch: camera(s.view), height: HEIGHT, size: SIZE, ground: GROUND }).point('head', [0, (rig.joints.neck[1] + 1) / 2, 0]); } };
 }
 
-return { create, check, prompts, LOOKS, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };
+return { create, locate, check, prompts, LOOKS, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };
 });

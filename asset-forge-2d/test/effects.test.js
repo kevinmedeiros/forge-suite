@@ -29,6 +29,15 @@ test('every effect has clean pixels of its own colours, inside its picture', () 
   }
 });
 
+test('a smooth effect has soft light in the same place', () => {
+  for (const name of Object.keys(forge.effects.EFFECTS)) {
+    const o = { size: 64, seed: 3 }, hard = forge.effects.effect(name, o).frames, soft = forge.effects.effect(name, Object.assign({ smooth: true }, o)).frames, sum = (list, fn) => list.reduce((n, c) => { for (let i = 3; i < c.data.length; i += 4) n += fn(c.data[i]); return n; }, 0);
+    assert.equal(soft.length, hard.length, name); assert.deepEqual([soft[0].width, soft[0].height], [hard[0].width, hard[0].height], name);
+    assert.equal(sum(hard, (v) => (v > 0 && v < 255 ? 1 : 0)), 0, name); assert.ok(sum(soft, (v) => (v > 0 && v < 255 ? 1 : 0)) > 40, name + ' has hard edges');
+    const light = sum(soft, (v) => v / 255) / sum(hard, (v) => v / 255); assert.ok(light > 0.45 && light < 1.5, name + ': ' + light.toFixed(2) + ' of the light');
+  }
+});
+
 test('a loop goes on without a jump, and another effect ends empty', () => {
   for (const name of NAMES) {
     const { frames, info } = E.sheet(name, { size: 96 }), n = frames.length, steps = frames.slice(1).map((f, i) => change(frames[i], f));

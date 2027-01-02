@@ -40,17 +40,38 @@ function header(width, height) {
   return chunk('IHDR', ihdr);
 }
 
+/** More than 256 colours: a painting, and not pixel art. */
+function painted(rgba) {
+  const d = new Uint32Array(rgba.buffer, rgba.byteOffset, rgba.byteLength >> 2), seen = new Set(); let last = -1;
+  for (let i = 0; i < d.length; i++) if (d[i] !== last) { last = d[i]; if (!seen.has(last)) { seen.add(last); if (seen.size > 256) return true; } }
+  return false;
+}
+/** In a painting, each row is stored as its difference from what is near it, when that makes smaller numbers: the file gets smaller, the pixels do not change. */
+function filterRows(raw, stride, rows) {
+  const out = Buffer.alloc(raw.length), zero = Buffer.alloc(stride), test = [null, Buffer.alloc(stride), Buffer.alloc(stride), null, Buffer.alloc(stride)];
+  for (let y = 0; y < rows; y++) {
+    const at = y * (stride + 1) + 1, row = raw.subarray(at, at + stride), up = y ? raw.subarray(at - stride - 1, at - 1) : zero, sum = [0, 0, 0, Infinity, 0], size = (v) => (v < 128 ? v : 256 - v);
+    for (let i = 0; i < stride; i++) {
+      const v = row[i], b = up[i], a = i > 3 ? row[i - 4] : 0, c = i > 3 ? up[i - 4] : 0; if (!(v | a | b | c)) { test[1][i] = test[2][i] = test[4][i] = 0; continue; }
+      sum[0] += size(v); sum[1] += size((test[1][i] = (v - a) & 255)); sum[2] += size((test[2][i] = (v - b) & 255)); sum[4] += size((test[4][i] = (v - paeth(a, b, c)) & 255));
+    }
+    let best = 0; for (const f of [1, 2, 4]) if (sum[f] < sum[best]) best = f;
+    out[at - 1] = best; (best ? test[best] : row).copy(out, at);
+  }
+  return out;
+}
+
 /** Compressed rows of a part of the picture: [x0, y0, x1, y1], or all of it. */
 function deflateRows(width, height, rgba, box, level) {
   const [x0, y0, x1, y1] = box || [0, 0, width - 1, height - 1], stride = (x1 - x0 + 1) * 4, rows = y1 - y0 + 1;
   const raw = Buffer.alloc((stride + 1) * rows);
   const src = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
   for (let y = 0; y < rows; y++) {
-    raw[y * (stride + 1)] = 0; // filter: none (keeps output deterministic and simple)
+    raw[y * (stride + 1)] = 0; // filter: none, the best one for pixel art
     const from = ((y0 + y) * width + x0) * 4;
     src.copy(raw, y * (stride + 1) + 1, from, from + stride);
   }
-  return zlib.deflateSync(raw, { level });
+  return painted(rgba) ? zlib.deflateSync(filterRows(raw, stride, rows), { level: 6 }) : zlib.deflateSync(raw, { level });
 }
 
 /** Encode RGBA pixels (Uint8Array/Uint8ClampedArray length w*h*4) to a PNG Buffer. Deterministic. */

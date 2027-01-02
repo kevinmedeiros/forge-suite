@@ -198,12 +198,37 @@ function miniature(img, box, o) {
   return { width: W, height: H, data: out, pivot: [-x0, -y0] };
 }
 
+/** A part of a drawing, ready for swing(): only the box, without what inside(x, y) leaves out, and not much larger than the wanted scale. */
+function cut(img, box, inside, scale) {
+  const w = box[2] - box[0] + 5, h = box[3] - box[1] + 5, data = new Uint8ClampedArray(w * h * 4), d = img.data;
+  for (let y = box[1]; y <= box[3]; y++) for (let x = box[0]; x <= box[2]; x++) { if (x < 0 || y < 0 || x >= img.width || y >= img.height || (inside && !inside(x, y))) continue; const k = (y * img.width + x) * 4, q = ((y - box[1] + 2) * w + x - box[0] + 2) * 4; data[q] = d[k]; data[q + 1] = d[k + 1]; data[q + 2] = d[k + 2]; data[q + 3] = d[k + 3]; }
+  let m = 1; for (let s = scale; s <= 0.5; s *= 2) m /= 2;
+  return Object.assign(shrink({ width: w, height: h, data }, scale), { at: [box[0] - 2, box[1] - 2], part: m, box });
+}
+/** The picture of cut(), turned and with its hair in the wind, one sample for each pixel: for a figure made of samples, where finish() makes the mean. o: as in miniature(). */
+function swing(img, o) {
+  const { box, at, part: m, width: w, height: h, data: d } = img, k = o.scale, a = ((o.angle || 0) * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), [px, py] = o.pivot, W1 = o.sway, more = W1 ? Math.ceil(Math.max(Math.abs(W1.x), Math.abs(W1.y))) : 0;
+  const corners = [[box[0], box[1]], [box[2], box[1]], [box[0], box[3]], [box[2], box[3]]].map(([x, y]) => [((x - px) * c - (y - py) * s) * k, ((x - px) * s + (y - py) * c) * k]), x0 = Math.floor(Math.min(...corners.map((p) => p[0]))) - 1 - more, y0 = Math.floor(Math.min(...corners.map((p) => p[1]))) - 1 - more;
+  const W = Math.ceil(Math.max(...corners.map((p) => p[0]))) + 2 + more - x0, H = Math.ceil(Math.max(...corners.map((p) => p[1]))) + 2 + more - y0, out = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let u = (x + x0) / k, v = (y + y0) / k, X = px + u * c + v * s, Y = py - u * s + v * c;
+    if (W1) { const f = W1.of(Math.round(X), Math.round(Y)) / k; if (f) { u -= W1.x * f; v -= W1.y * f; X = px + u * c + v * s; Y = py - u * s + v * c; } }
+    X = (X - at[0] + 0.5) * m - 0.5; Y = (Y - at[1] + 0.5) * m - 0.5;
+    if (X < 0 || Y < 0 || X >= w - 1 || Y >= h - 1) continue;
+    const i = X | 0, j = Y | 0, fx = X - i, fy = Y - j, p = (j * w + i) * 4, r = p + w * 4, a0 = (1 - fx) * (1 - fy) * d[p + 3], a1 = fx * (1 - fy) * d[p + 7], a2 = (1 - fx) * fy * d[r + 3], a3 = fx * fy * d[r + 7], A = a0 + a1 + a2 + a3;
+    if (A < 127.5) continue;
+    const q = (y * W + x) * 4; for (let e = 0; e < 3; e++) out[q + e] = (d[p + e] * a0 + d[p + 4 + e] * a1 + d[r + e] * a2 + d[r + 4 + e] * a3) / A; out[q + 3] = 255;
+  }
+  return { width: W, height: H, data: out, pivot: [-x0, -y0] };
+}
+
 // ---------- volumes ----------
 
 /** Points [u, v, nu, nv] around a rounded rectangle of half sizes hx and hz, with the same distance between them. */
 function ring(n, hx, hz, N) {
-  const key = n + ':' + N + ':' + Math.round((Math.log(hx / hz) / Math.LN2) * 8), known = ring.known || (ring.known = {});
+  const step = Math.round((Math.log(hx / hz) / Math.LN2) * 24), key = n + ':' + N + ':' + step, known = ring.known || (ring.known = {});
   if (known[key]) return known[key];
+  hx = 2 ** (step / 24); hz = 1; // only the proportion counts, and it is the one of the key: the result does not depend on what was asked before
   const fine = 720, pts = [], len = [0];
   for (let i = 0; i <= fine; i++) {
     const t = (i / fine) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t);
@@ -232,14 +257,15 @@ const PAINTS = ['front', 'side', 'both'];
  *      paintY(y): row that gives the colour, when it is not the same one,
  *      diagonal: { sheet, top, bottom, views: { se, ne, nw, sw } }: a second sheet that paints the diagonal directions,
  *      capFrom, capTo: height of the rounded end (pixels), keep(u, v, y), drop(r, g, b, u, v, y),
- *      hem: { front, left, back, right: (x) -> row where the surface ends in that view }, even: the same for the surface itself, hemEdge: width of the line there }
+ *      hem: { front, left, back, right: (x) -> row where the surface ends in that view }, even: the same for the surface itself, hemEdge: width of the line there,
+ *      detail: [down, across]: how many times finer than the surface its paint is }
  */
 function tube(s) {
-  const { rig, img } = s, n = s.round || 2.5, N = s.columns || 96, CAP = 7;
+  const { rig, img } = s, [FR, FC] = s.detail || [1, 1], n = s.round || 2.5, N = (s.columns || 96) * FC, CAP = 7 * FR, along1 = s.rows * FR;
   // each slice: [row of the sheet, size, height above or below the end]
   const slices = [], sign = s.to < s.from ? -1 : 1;
   if (s.capFrom) for (let i = 0; i < CAP; i++) { const a = (i / CAP) * (Math.PI / 2); slices.push([s.from, Math.max(0.02, Math.sin(a)), -sign * s.capFrom * Math.cos(a)]); }
-  for (let r = 0; r <= s.rows; r++) slices.push([lerp(s.from, s.to, r / s.rows), 1, 0]);
+  for (let r = 0; r <= along1; r++) slices.push([lerp(s.from, s.to, r / along1), 1, 0]);
   if (s.capTo) for (let i = CAP - 1; i >= 0; i--) { const a = (i / CAP) * (Math.PI / 2); slices.push([s.to, Math.max(0.02, Math.sin(a)), sign * s.capTo * Math.cos(a)]); }
   const rows = slices.length - 1, count = slices.length * N;
   const pos = new Float32Array(count * 3), paint = PAINTS.map(() => new Float32Array(count * 4)), c = [0, 0, 0, 0], a = [0, 0, 0, 0], grow = 1 + (s.grow || 0);
@@ -295,7 +321,16 @@ function tube(s) {
     }
   }
   if (s.diagonal) for (const view of s.diagonal) paint.push(project(pos, rows, N, view, slices.map((q) => (s.clampY ? clamp(q[0], s.clampY[0], s.clampY[1]) : q[0]))));
-  return { rows, columns: N, closed: true, pos, paint };
+  const mesh = { rows, columns: N, closed: true, pos, paint };
+  return s.detail ? coarsen(mesh, FR, FC) : mesh;
+}
+
+/** A surface with fewer points than its paint: the points say where it is, and a fine picture on it keeps what was drawn. */
+function coarsen(mesh, FR, FC) {
+  const N = mesh.columns, C = mesh.closed ? N / FC : (N - 1) / FC + 1, R = mesh.rows / FR, pos = new Float32Array((R + 1) * C * 3), made = new Map();
+  for (let r = 0; r <= R; r++) for (let j = 0; j < C; j++) { const k = (r * FR * N + j * FC) * 3; pos.set(mesh.pos.subarray(k, k + 3), (r * C + j) * 3); }
+  const pack = (q) => { let out = made.get(q); if (!out) { made.set(q, (out = new Uint8ClampedArray(q.length))); for (let i = 0; i < q.length; i += 4) { out[i] = q[i]; out[i + 1] = q[i + 1]; out[i + 2] = q[i + 2]; out[i + 3] = q[i + 3] > 0.5 ? 255 : 0; } } return out; };
+  return Object.assign(mesh, { rows: R, columns: C, pos, paint: mesh.paint.map(pack), fine: { rows: mesh.rows, columns: N, down: FR, across: FC } });
 }
 
 /** Paint a surface with a view of any other direction: each slice takes the run of the picture with the same row. view: { img, yaw, row(y), edges(y) } */
@@ -312,7 +347,7 @@ function project(pos, rows, N, view, ys) {
 
 /** Flat object cut from a picture (a weapon, a cape): place(u, t) gives the point of each side, u from -1 to 1 and t from 0 (top) to 1. */
 function plate(s) {
-  const { img } = s, N = s.columns || 24, rows = s.rows || 120, k = img.scale, faces = s.thick ? 2 : 1, out = [];
+  const { img } = s, [FR, FC] = s.detail || [1, 1], N = (s.columns || 24) * FC, rows = (s.rows || 120) * FR, k = img.scale, faces = s.thick ? 2 : 1, out = [];
   for (let side = 0; side < faces; side++) {
     const pos = new Float32Array((rows + 1) * (N + 1) * 3), color = new Float32Array((rows + 1) * (N + 1) * 4), c = [0, 0, 0, 0];
     for (let r = 0; r <= rows; r++) for (let j = 0; j <= N; j++) {
@@ -321,7 +356,8 @@ function plate(s) {
       sample(img, lerp(s.box[0], s.box[2], (u + 1) / 2) * k, lerp(s.box[1], s.box[3], t) * k, c);
       color.set(c, i * 4);
     }
-    out.push({ rows, columns: N + 1, closed: false, pos, paint: [color, color, color], flat: true });
+    const mesh = { rows, columns: N + 1, closed: false, pos, paint: [color, color, color], flat: true };
+    out.push(s.detail ? coarsen(mesh, FR, FC) : mesh);
   }
   return out;
 }
@@ -559,6 +595,7 @@ function wipeBox(buf, b) { const { W, ss } = buf; for (let y = b[1] * ss; y < (b
  * mesh.fold: what is darker than this is a drawn fold, and gets no second shadow.
  */
 function raster(buf, mesh, pts, view, id, bias, light) {
+  if (mesh.fine) return rasterFine(buf, mesh, pts, view, id, bias, light);
   const { rows, columns: N, closed } = mesh, color = mesh.paint[view.paint == null ? 2 : view.paint], { W, ss } = buf, M = view.M, s = view.scale * ss, n = pts.length / 3, near = pts.near || (mesh.near && { at: mesh.near, by: bias });
   const px = raster.px && raster.px.length >= n ? raster.px : (raster.px = new Float32Array(n)), py = raster.py && raster.py.length >= n ? raster.py : (raster.py = new Float32Array(n)), pz = raster.pz && raster.pz.length >= n ? raster.pz : (raster.pz = new Float32Array(n));
   for (let i = 0; i < n; i++) {
@@ -598,6 +635,53 @@ function raster(buf, mesh, pts, view, id, bias, light) {
   for (let r = 0; r < rows; r++) for (let j = 0; j < (closed ? N : N - 1); j++) {
     const a = r * N + j, b = r * N + ((j + 1) % N), c = a + N, d = b + N;
     tri(a, b, c); tri(b, d, c);
+  }
+}
+
+/** The same for a surface with fine paint: the light is soft over the whole surface, and the colour comes from the picture on it. */
+function rasterFine(buf, mesh, pts, view, id, bias, light) {
+  const { rows, columns: N, closed, fine: F } = mesh, color = mesh.paint[view.paint == null ? 2 : view.paint], { W, ss } = buf, M = view.M, s = view.scale * ss, n = pts.length / 3, near = pts.near || (mesh.near && { at: mesh.near, by: bias });
+  const keep = rasterFine.keep && rasterFine.keep[0].length >= n ? rasterFine.keep : (rasterFine.keep = [0, 1, 2, 3, 4].map(() => new Float32Array(n * 2))), [px, py, pz, deep, shade] = keep, C = F.columns, cells = closed ? N : N - 1;
+  for (let i = 0; i < n; i++) {
+    const x = pts[i * 3], y = pts[i * 3 + 1], z = pts[i * 3 + 2];
+    px[i] = view.x * ss + (M[0] * x + M[1] * y + M[2] * z) * s; py[i] = view.y * ss - (M[3] * x + M[4] * y + M[5] * z) * s; deep[i] = (M[6] * x + M[7] * y + M[8] * z) * s; pz[i] = deep[i] / s + (near ? near.at[i] * near.by : bias);
+  }
+  for (let r = 0; r <= rows; r++) for (let j = 0; j < N; j++) {
+    const i = r * N + j, l = closed ? r * N + ((j + N - 1) % N) : j ? i - 1 : i, e = closed ? r * N + ((j + 1) % N) : j < N - 1 ? i + 1 : i, t = r ? i - N : i, d = r < rows ? i + N : i;
+    const ux = px[e] - px[l], uy = py[l] - py[e], uz = deep[e] - deep[l], vx = px[d] - px[t], vy = py[t] - py[d], vz = deep[d] - deep[t];
+    let x = uz * vy - uy * vz, y = ux * vz - uz * vx, z = uy * vx - ux * vy; const m = Math.hypot(x, y, z) || 1, f = mesh.flat && z < 0 ? -1 / m : 1 / m;
+    shade[i] = light(x * f, y * f, Math.max(0, z * f), mesh.lit);
+  }
+  // which cells have any paint
+  const any = color.any || (color.any = (() => { const out = new Uint8Array(rows * cells); for (let r = 0; r < rows; r++) for (let j = 0; j < cells; j++) { let on = 0; for (let y = 0; y <= F.down && !on; y++) for (let x = 0; x <= F.across && !on; x++) on = color[((r * F.down + y) * C + ((j * F.across + x) % C)) * 4 + 3] >> 7; out[r * cells + j] = on; } return out; })());
+  const tri = (a, b, c, gx, gy, second) => {
+    const ax = px[a], ay = py[a], bx = px[b], by = py[b], cx = px[c], cy = py[c], area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+    if (!area) return;
+    const x0 = Math.max(0, Math.ceil(Math.min(ax, bx, cx) - 0.5)), x1 = Math.min(W - 1, Math.floor(Math.max(ax, bx, cx) - 0.5)), y0 = Math.max(0, Math.ceil(Math.min(ay, by, cy) - 0.5)), y1 = Math.min(W - 1, Math.floor(Math.max(ay, by, cy) - 0.5));
+    if (x1 < x0 || y1 < y0) return;
+    const front = mesh.flat || area > 0, inv = 1 / area, sa = front ? shade[a] : 0.42, sb = front ? shade[b] : 0.42, sc = front ? shade[c] : 0.42, za = pz[a], zb = pz[b], zc = pz[c], d1 = (cy - ay) * inv, d2 = -(by - ay) * inv;
+    for (let y = y0; y <= y1; y++) {
+      const X = x0 + 0.5 - ax, Y = y + 0.5 - ay; let w1 = (X * (cy - ay) - Y * (cx - ax)) * inv, w2 = ((bx - ax) * Y - (by - ay) * X) * inv;
+      for (let x = x0; x <= x1; x++, w1 += d1, w2 += d2) {
+        const w0 = 1 - w1 - w2;
+        if (w0 < -1e-6 || w1 < -1e-6 || w2 < -1e-6) continue;
+        const z = w0 * za + w1 * zb + w2 * zc, o = y * W + x;
+        if (z <= buf.depth[o]) continue;
+        const u = gx + (second ? w0 + w1 : w1) * F.across, v = gy + (second ? w1 + w2 : w2) * F.down, u0 = u < 0 ? 0 : u | 0, v0 = v < 0 ? 0 : Math.min(v | 0, F.rows - 1), fu = u < 0 ? 0 : u - u0, fv = Math.min(1, Math.max(0, v - v0)), left = (v0 * C + (u0 >= C ? (closed ? u0 - C : C - 1) : u0)) * 4, right = (v0 * C + (u0 + 1 >= C ? (closed ? u0 + 1 - C : C - 1) : u0 + 1)) * 4, down = C * 4;
+        const a0 = (1 - fu) * (1 - fv) * color[left + 3], a1 = fu * (1 - fv) * color[right + 3], a2 = (1 - fu) * fv * color[left + down + 3], a3 = fu * fv * color[right + down + 3], A = a0 + a1 + a2 + a3;
+        if (A < 127.5) continue;
+        const k = (w0 * sa + w1 * sb + w2 * sc) / A, q = o * 3;
+        buf.depth[o] = z; buf.id[o] = id;
+        buf.rgb[q] = (a0 * color[left] + a1 * color[right] + a2 * color[left + down] + a3 * color[right + down]) * k;
+        buf.rgb[q + 1] = (a0 * color[left + 1] + a1 * color[right + 1] + a2 * color[left + down + 1] + a3 * color[right + down + 1]) * k;
+        buf.rgb[q + 2] = (a0 * color[left + 2] + a1 * color[right + 2] + a2 * color[left + down + 2] + a3 * color[right + down + 2]) * k;
+      }
+    }
+  };
+  for (let r = 0; r < rows; r++) for (let j = 0; j < cells; j++) {
+    if (!any[r * cells + j]) continue;
+    const a = r * N + j, b = r * N + ((j + 1) % N), c = a + N, d = b + N, gx = j * F.across, gy = r * F.down;
+    tri(a, b, c, gx, gy, false); tri(b, d, c, gx, gy, true);
   }
 }
 
@@ -666,12 +750,14 @@ function boxOf(placed, size) {
  * the other parts is finished.
  * A part with stamp(bones, view) -> { x, y, width, height, data, depth(i, j) } is a finished picture: its pixels are copied as they are where
  * nothing passes in front of it (fr.exact marks them).
+ * o.soft: the figure keeps its samples until finish(), which mixes them: clean edges for large pictures. Its stamps are made of samples too.
  */
 function frame(parts, o) {
-  const { rig, size, tones: P } = o, ss = o.ss || 3, list = [], pose = o.pose, placed = place(parts, o), { bones, pts, yaw, view, point } = placed, buf = frame.buf && frame.buf.W === size * ss && frame.buf.ss === ss ? frame.buf : (frame.buf = buffer(size, ss)), U = o.under, first = U ? U.parts : 0, all = boxOf(placed, size), box = U ? boxOf({ pts: pts.slice(first), view }, size) : all;
+  const { rig, size, tones: P, soft } = o, ss = o.ss || 3, list = [], pose = o.pose, placed = place(parts, o), { bones, pts, yaw, view, point } = placed, buf = frame.buf && frame.buf.W === size * ss && frame.buf.ss === ss ? frame.buf : (frame.buf = buffer(size, ss)), U = o.under, first = U ? U.parts : 0, all = boxOf(placed, size), box = U ? boxOf({ pts: pts.slice(first), view }, size) : all;
   if (buf.used) wipeBox(buf, buf.used);
-  buf.used = all;
-  const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, view, yaw, pose) : null)), draw = (p, i) => {
+  buf.used = all; buf.turn = (buf.turn || 0) + 1;
+  const near = soft ? { M: view.M, scale: view.scale * ss, x: view.x * ss, y: view.y * ss } : view;
+  const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, near, yaw, pose, soft ? ss : 1) : null)), draw = (p, i) => {
     if (stamps[i]) return;
     // the part may be turned from the rest of the figure: the paint follows what the camera sees of it
     const R = bones[B[p.bone || 'hips']].M, own = (Math.atan2(R[2], R[8]) * 180) / Math.PI;
@@ -679,7 +765,22 @@ function frame(parts, o) {
   };
   if (U && U.saved) paste(buf, U.saved); else { for (let i = 0; i < first; i++) draw(parts[i], i); if (U) U.saved = snapshot(buf, boxOf({ pts: pts.slice(0, first), view }, size)); }
   for (let i = first; i < parts.length; i++) draw(parts[i], i);
-  const n = size * size, rgb = new Float32Array(n * 3), group = new Int16Array(n).fill(-1), owner = new Int16Array(n).fill(-1), depth = new Float32Array(n), W = buf.W, count = new Uint16Array(64);
+  if (soft) {
+    const wide = (b) => { b[0] = Math.max(0, b[0] - 2); b[1] = Math.max(0, b[1] - 2); b[2] = Math.min(size - 1, b[2] + 2); b[3] = Math.min(size - 1, b[3] + 2); }, W = buf.W; // room for the line
+    stamps.forEach((S, id) => {
+      if (!S) return;
+      for (const b of !U || id >= first ? [box, all] : [all]) { b[0] = clamp(Math.min(b[0], Math.floor(S.x / ss)), 0, size - 1); b[1] = clamp(Math.min(b[1], Math.floor(S.y / ss)), 0, size - 1); b[2] = clamp(Math.max(b[2], Math.ceil((S.x + S.width) / ss)), 0, size - 1); b[3] = clamp(Math.max(b[3], Math.ceil((S.y + S.height) / ss)), 0, size - 1); }
+      for (let j = 0; j < S.height; j++) for (let i = 0; i < S.width; i++) {
+        const e = (j * S.width + i) * 4, X = S.x + i, Y = S.y + j, q = Y * W + X;
+        if (S.data[e + 3] < 128 || X < 0 || Y < 0 || X >= W || Y >= W) continue;
+        const z = S.depth(i, j), was = buf.id[q];
+        if (was >= 0 && parts[was].group !== parts[id].group && buf.depth[q] > z) continue;
+        buf.rgb[q * 3] = S.data[e]; buf.rgb[q * 3 + 1] = S.data[e + 1]; buf.rgb[q * 3 + 2] = S.data[e + 2]; buf.id[q] = id; buf.depth[q] = z;
+      }
+    });
+    wide(box); wide(all);
+  }
+  const n = size * size, rgb = new Float32Array(soft ? 0 : n * 3), group = new Int16Array(n).fill(-1), owner = new Int16Array(n).fill(-1), depth = new Float32Array(n), W = buf.W, count = new Uint16Array(64);
   for (let y = box[1]; y <= box[3]; y++) for (let x = box[0]; x <= box[2]; x++) {
     let all = 0, best = -1;
     for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) if (buf.id[(y * ss + j) * W + x * ss + i] >= 0) all++;
@@ -688,10 +789,12 @@ function frame(parts, o) {
     for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const id = buf.id[(y * ss + j) * W + x * ss + i]; if (id >= 0) { const g = parts[id].group; if (++count[g] > (best < 0 ? 0 : count[best])) best = g; } }
     const q = y * size + x;
     let R = 0, G = 0, L = 0, z = 0, m = 0, front = -Infinity;
+    if (soft) { for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id < 0 || parts[id].group !== best) continue; m++; z += buf.depth[k]; if (buf.depth[k] > front) { front = buf.depth[k]; owner[q] = id; } } group[q] = best; depth[q] = z / m; continue; }
     for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id < 0 || parts[id].group !== best) continue; m++; if (buf.depth[k] > front) { front = buf.depth[k]; owner[q] = id; } R += buf.rgb[k * 3]; G += buf.rgb[k * 3 + 1]; L += buf.rgb[k * 3 + 2]; z += buf.depth[k]; }
     if (P) { m = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id >= 0 && parts[id].group === best) list[m++] = P.of(buf.rgb[k * 3], buf.rgb[k * 3 + 1], buf.rgb[k * 3 + 2]); } const c = P.colors[P.vote(list, m)]; R = c[0] * m; G = c[1] * m; L = c[2] * m; }
     rgb[q * 3] = R / m; rgb[q * 3 + 1] = G / m; rgb[q * 3 + 2] = L / m; group[q] = best; depth[q] = z / m;
   }
+  if (soft) return { group, owner, depth, exact: null, box, size, bones, point, soft: buf, turn: buf.turn, parts };
   let exact = null;
   parts.forEach((p, id) => {
     const S = stamps[id];
@@ -712,8 +815,55 @@ function frame(parts, o) {
   return { rgb, group, owner, depth, exact, box, size, bones, point };
 }
 
+/** Places around a sample, up to the distance r. */
+const around1 = (r, W) => { const key = r + ':' + W, known = around1.known || (around1.known = {}); if (known[key]) return known[key]; const out = [], R = Math.ceil(r); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) if (x * x + y * y <= r * r + 0.01) out.push(y * W + x); return (known[key] = out); };
+
+/**
+ * Finish of a large sprite: every pixel is the mean of its samples, so the edges, the line around the figure and the dark edges between its parts are clean.
+ * own: for a layer, what each part is: 1 = the layer, 2 = drawn after it, 3 = drawn after it but before its second picture, 0 = the rest. What is
+ * drawn later hides its own share of a pixel, so the layer fills that share and no gap shows between two pieces. Then the picture has `over`, the
+ * opacity for the second picture, and `z`, the depth of the layer.
+ */
+function soften(fr, o) {
+  const opt = Object.assign({ sharp: 0.55, line: [22, 17, 20], gap: 0.035, inner: 0.5, width: 1, own: null }, o), { soft: buf, size, box, parts, depth } = fr, { W, ss, id, rgb } = buf, own = opt.own, n = size * size, out = new Uint8ClampedArray(n * 4), all = ss * ss;
+  if (buf.turn !== fr.turn) throw new Error('This picture was finished too late: another one took its place');
+  const mark = buf.mark || (buf.mark = new Uint8Array(W * W)), group = Int16Array.from(parts, (p) => p.group), line = around1(opt.width * ss, W), dark = around1(Math.max(1, opt.width * ss * 0.5), W), SIDE = [-1, 1, -W, W];
+  const x0 = box[0] * ss, x1 = (box[2] + 1) * ss - 1, y0 = box[1] * ss, y1 = (box[3] + 1) * ss - 1, M = Math.ceil(opt.width * ss) + 1;
+  for (let y = y0; y <= y1; y++) mark.fill(0, y * W + x0, y * W + x1 + 1);
+  for (let y = Math.max(M, y0); y <= Math.min(W - 1 - M, y1); y++) for (let k = y * W + Math.max(M, x0), end = y * W + Math.min(W - 1 - M, x1); k <= end; k++) {
+    const a = id[k]; if (a < 0 || (own && own[a] !== 1)) continue;
+    for (let e = 0; e < 4; e++) {
+      const p = k + SIDE[e], b = id[p];
+      if (b < 0) { if (opt.line) for (const d of line) if (id[k + d] < 0) mark[k + d] = 1; break; }
+      if (group[b] !== group[a] && buf.depth[p] - buf.depth[k] > opt.gap) { const z = buf.depth[p] - opt.gap; for (const d of dark) { const q = k + d; if (id[q] >= 0 && group[id[q]] === group[a] && buf.depth[q] < z) mark[q] = 2; } }
+    }
+  }
+  const base = new Float32Array(n * 4), rest = new Uint8Array(n * 3), zs = own ? new Float32Array(n).fill(-Infinity) : null, light = new Float32Array(n);
+  for (let y = box[1]; y <= box[3]; y++) for (let x = box[0]; x <= box[2]; x++) {
+    const q = y * size + x; let R = 0, G = 0, B = 0, m = 0, l = 0, later = 0, over = 0, shade = 0, z = 0;
+    for (let j = 0; j < ss; j++) for (let i = 0, k = (y * ss + j) * W + x * ss; i < ss; i++, k++) {
+      const a = id[k]; if (a < 0) { if (mark[k] === 1) l++; continue; }
+      const what = own ? own[a] : 1; if (what !== 1) { if (what) later++; if (what === 2) over++; continue; }
+      m++; R += rgb[k * 3]; G += rgb[k * 3 + 1]; B += rgb[k * 3 + 2]; shade += mark[k] === 2 ? opt.inner : 1; z += buf.depth[k];
+    }
+    if (m) { base[q * 4] = R / m; base[q * 4 + 1] = G / m; base[q * 4 + 2] = B / m; base[q * 4 + 3] = m; light[q] = shade / m; if (zs) zs[q] = z / m; }
+    rest[q * 3] = l; rest[q * 3 + 1] = later; rest[q * 3 + 2] = over;
+  }
+  const over = own ? new Uint8ClampedArray(n) : null, L = opt.line || [0, 0, 0], NEXT = [-1, 1, -size, size];
+  for (let y = Math.max(1, box[1]); y <= Math.min(size - 2, box[3]); y++) for (let x = Math.max(1, box[0]); x <= Math.min(size - 2, box[2]); x++) {
+    const q = y * size + x, m = base[q * 4 + 3], l = rest[q * 3]; if (!m && !l) continue;
+    let c = 0, R = 0, G = 0, B = 0;
+    if (m === all && opt.sharp) for (const d of NEXT) { const p = q + d; if (base[p * 4 + 3] === all && Math.abs(depth[p] - depth[q]) <= opt.gap) { c++; R += base[p * 4]; G += base[p * 4 + 1]; B += base[p * 4 + 2]; } }
+    const k = c ? opt.sharp * (c / 4) : 0, f = (i, sum) => ((base[q * 4 + i] + (c ? (base[q * 4 + i] - sum / c) * k : 0)) * light[q] * m + L[i] * l) / (m + l);
+    out[q * 4] = f(0, R); out[q * 4 + 1] = f(1, G); out[q * 4 + 2] = f(2, B); out[q * 4 + 3] = (255 * (m + l + rest[q * 3 + 1])) / all;
+    if (over) { over[q] = (255 * (m + l + rest[q * 3 + 2])) / all; if (!m) for (const d of NEXT) zs[q] = Math.max(zs[q], base[(q + d) * 4 + 3] ? zs[q + d] : -Infinity); }
+  }
+  return { width: size, height: size, data: out, box, over, z: zs };
+}
+
 /** Finish of a sprite: sharper paint, a dark edge where a part passes in front of another, and the line around the figure. */
 function finish(fr, o) {
+  if (fr.soft) return soften(fr, o);
   const { rgb, group, depth, size } = fr, opt = Object.assign({ sharp: 0.7, line: [22, 17, 20], gap: 0.035, inner: 0.5, seams: false }, o), out = new Uint8ClampedArray(size * size * 4);
   const SIDE = [[-1, 0], [1, 0], [0, -1], [0, 1]], full = fr.box || [0, 0, size - 1, size - 1];
   for (let y = full[1]; y <= full[3]; y++) for (let x = full[0]; x <= full[2]; x++) {
@@ -811,5 +961,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, B, tube, plate, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });

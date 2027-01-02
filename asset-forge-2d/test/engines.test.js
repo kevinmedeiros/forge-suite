@@ -21,7 +21,7 @@ class Image {
   setTexture(key, frame) { Object.assign(this, { key, frame }); return this; }
   setDisplayOrigin(x, y) { this.origin = [x, y]; return this; }
 }
-global.Phaser = { GameObjects: { Container, Image } };
+global.Phaser = { GameObjects: { Container, Image }, Textures: { FilterMode: { LINEAR: 'smooth' } } };
 const ForgeSprite = require('../engines/forge-sprite.phaser.js');
 const scene = (json) => ({ cache: { json: { get: (key) => json[key] } }, add: { existing() {} }, events: new Events() });
 const hero = figure.create({ height: 40, body: sheet({ height: 400 }), items: { wall: { kind: 'shield', image: shield() } } });
@@ -39,6 +39,14 @@ test('the Phaser reader shows the right frame and says when the blow lands', () 
   assert.deepEqual(s.groundSpeed(), { x: 0, y: 0 }, 'a block stays in its place'); s.scaleX = 2; s.play('walk', 'e'); assert.deepEqual(s.groundSpeed(), { x: manifest.animations.walk.move.e[0] * 2, y: 0 }); s.play('walk', 's'); assert.ok(s.groundSpeed().y > 5 && s.groundSpeed().x === 0);
 });
 
+test('the Phaser reader finds the directions that are in another file, and draws a painted figure smooth', () => {
+  const o = { name: 'hero', animations: ['walk'], directions: ['s', 'e', 'n'], fps: 5, maxSize: 100 }, { manifest } = hero.render(o), a = manifest.animations.walk, S = scene({ hero: manifest }), load = new Events(), asked = [], filters = [];
+  assert.ok(a.pages.length > 1 && manifest.smooth); S.textures = { exists: () => false, get: (key) => ({ setFilter: (f) => filters.push([key, f]) }) }; S.load = Object.assign(load, { json() {}, spritesheet: (k, url) => { asked.push(url); load.emit('filecomplete-spritesheet-' + k); }, image() {} });
+  ForgeSprite.load(S, 'hero', 'art/hero.json'); load.emit('filecomplete-json-hero'); for (const f of a.pages) assert.ok(asked.includes('art/' + f) && filters.some(([k, mode]) => k === 'hero/' + f && mode === 'smooth'), f);
+  const s = new ForgeSprite(S, 0, 0, 'hero');
+  manifest.directions.forEach((dir, d) => { s.play('walk', dir); assert.equal(s.list[0].key, 'hero/' + a.pages[Math.floor(d / a.turns)]); assert.equal(s.list[0].frame, (d % a.turns) * a.lines * a.columns); });
+});
+
 test('the Phaser reader shows an effect', () => {
   const orb = effects.sheet('orb', { size: 32 }).info, e = new ForgeSprite(scene({ orb: Object.assign({ name: 'orb', file: 'orb.png' }, orb) }), 0, 0, 'orb');
   e.advance(orb.ms * (orb.frames + 2.5)); assert.equal(e.list[0].key, 'orb/orb.png'); assert.equal(e.list[0].frame, 2, 'an effect that repeats');
@@ -51,7 +59,7 @@ test('equipment is changed in the middle of a movement with the Phaser reader', 
   const have = new Set(), asked = [], S = scene({ hero: first, drop: later }), load = new Events();
   const files = (m, want) => Object.entries(m.layers).filter(([id, l]) => want(id, l)).flatMap(([, l]) => Object.values(l.animations)).concat(Object.values(m.animations)).flatMap((a) => [a, a.over, a.effects]).filter((a) => a && a.file).map((a) => a.file);
   for (const f of files(first, () => true)) have.add('hero/' + f);
-  S.textures = { exists: (k) => have.has(k) }; S.load = Object.assign(load, { spritesheet: (k, url, cell) => asked.push([k, url, cell.frameWidth]), start() {} }); first.folder = 'art/'; later.folder = 'art/later/';
+  S.textures = { exists: (k) => have.has(k) }; S.load = Object.assign(load, { image: (k, url) => asked.push([k, url]), start() {} }); first.folder = 'art/'; later.folder = 'art/later/';
   const s = new ForgeSprite(S, 0, 0, 'hero'), seen = () => s.list.filter((i) => i.visible).map((i) => i.key), has = (word) => seen().some((k) => k.includes(word));
   assert.deepEqual(s.worn, Object.fromEntries(figure.SLOTS.map((k) => [k, k + '_body'])), 'it starts with the body'); s.play('walk', 's'); assert.ok(has('hero/chest_body_walk.png') && has('hero/head_body_walk.png') && !has('sword'));
   s.advance(first.animations.walk.ms * 1.5); assert.deepEqual(s.equip('sword'), []); assert.equal(s.frame, 1, 'the walk goes on'); assert.ok(has('hero/item_sword_walk_weapon') && has('hero/chest_body_walk_weapon.png'), 'the arm with a weapon swings less');
@@ -61,8 +69,9 @@ test('equipment is changed in the middle of a movement with the Phaser reader', 
   s.play('walk', 's'); assert.ok(has('hero/chest_body_walk_staff.png') && has('hero/item_staff_walk_staff')); assert.equal(s.unequip('weapon'), 'item_staff'); assert.equal(s.unequip('weapon'), null); assert.ok(has('hero/chest_body_walk.png') && !has('staff'));
   // pieces of another file: they are loaded when they are put on, and the old ones stay until then
   assert.throws(() => s.equip('steel'), /hero has no piece "steel"/); s.addPieces('drop'); assert.equal(s.icon('chest_steel'), 'drop/chest_steel_icon.png');
-  assert.deepEqual(s.equip('chest_steel'), []); assert.ok(has('hero/chest_body_walk.png') && !has('steel')); assert.ok(asked.some(([k, url, w]) => k === 'drop/chest_steel_walk.png' && url === 'art/later/chest_steel_walk.png' && w === later.layers.chest_steel.animations.walk.cell[0])); assert.ok(asked.every(([k]) => k.startsWith('drop/chest_steel')));
-  asked.forEach(([k]) => have.add(k)); load.emit('complete'); assert.ok(has('drop/chest_steel_walk.png') && !has('hero/chest_body')); assert.equal(s.worn.head, 'head_body');
+  assert.deepEqual(s.equip('chest_steel'), []); assert.ok(has('hero/chest_body_walk.png') && !has('steel')); assert.ok(asked.some(([k, url]) => k === 'drop/chest_steel_walk.png' && url === 'art/later/chest_steel_walk.png')); assert.ok(asked.every(([k]) => k.startsWith('drop/chest_steel')));
+  const cut = []; S.textures.get = (k) => ({ add: (i, n, x, y, w, h) => cut.push([k, i, x, y, w, h]), setFilter() {} }); asked.forEach(([k]) => { have.add(k); load.emit('filecomplete-image-' + k); });
+  const put = later.layers.chest_steel.animations.walk; assert.deepEqual(cut.filter((e) => e[0] === 'drop/chest_steel_walk.png').map((e) => e.slice(1)), put.rects.map((r, i) => [i, ...r.slice(1, 5)]), 'the frames of a sheet without a grid'); load.emit('complete'); assert.ok(has('drop/chest_steel_walk.png') && !has('hero/chest_body')); assert.equal(s.worn.head, 'head_body'); const shown = s.list.find((i) => i.key === 'drop/chest_steel_walk.png'); assert.deepEqual([shown.frame, ...shown.origin], [s.frame, -put.rects[s.frame][5], -put.rects[s.frame][6]]);
   for (const f of files(later, () => true)) have.add('drop/' + f);
   s.equip('steel'); assert.deepEqual(Object.values(s.worn), figure.SLOTS.map((k) => k + '_steel')); s.equip('wall'); assert.equal(s.pose(), 'walk@shield'); s.equip('sword'); assert.equal(s.pose(), 'walk@weapon+shield'); s.unequip('weapon'); const order = first.order.s.filter((e) => s.worn[e.replace('+', '')]);
   assert.ok(seen().findIndex((k) => k.includes('legs')) < seen().findIndex((k) => k.includes('chest')) && order.length >= seen().length - 1); assert.equal(s.unequip('chest'), 'chest_steel'); assert.ok(has('hero/chest_body_walk_shield.png'));

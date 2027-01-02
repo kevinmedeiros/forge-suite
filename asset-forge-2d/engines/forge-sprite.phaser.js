@@ -1,4 +1,5 @@
-// Asset Forge 2D in Phaser 3 and 4: plays what the commands "figure" and "effect" make. Use pixelArt: true in the game.
+// Asset Forge 2D in Phaser 3 and 4: plays what the commands "figure" and "effect" make. Use pixelArt: true in a game
+// of pixel art; large painted figures ask for smooth pictures by themselves.
 //
 //   preload() { ForgeSprite.load(this, 'hero', 'assets/hero.json'); }
 //   create()  { const hero = new ForgeSprite(this, 200, 300, 'hero'); hero.play('attack', 'se'); hero.on('hit', (x, y) => ...); }
@@ -22,18 +23,29 @@ class ForgeSprite extends Phaser.GameObjects.Container {
       const json = scene.cache.json.get(key), sheet = ForgeSprite.sheet(scene, key);
       json.folder = url.slice(0, url.lastIndexOf('/') + 1);
       for (const [id, l] of Object.entries(sheet.layers || {})) {
-        if (l.icon) scene.load.image(key + '/' + l.icon, json.folder + l.icon);
+        if (l.icon) { scene.load.once('filecomplete-image-' + key + '/' + l.icon, () => ForgeSprite.ready(scene, key, l.icon)); scene.load.image(key + '/' + l.icon, json.folder + l.icon); }
         if (!pieces || ['body', ...pieces].some((p) => p === id || p === l.piece)) ForgeSprite.fetch(scene, key, Object.values(l.animations).flatMap((a) => [a, a.over, a.effects]));
       }
-      ForgeSprite.fetch(scene, key, Object.values(sheet.animations).flatMap((a) => (typeof a.effects === 'string' ? [a, Object.assign({}, a, { file: a.effects })] : [a, a.effects])));
+      ForgeSprite.fetch(scene, key, Object.values(sheet.animations).flatMap((a) => [a, a.effects]));
     });
   }
 
   /** Ask for the sheets that are not here yet; says how many. */
   static fetch(scene, key, sheets) {
-    const want = sheets.filter((a) => a && a.file && !scene.textures.exists(key + '/' + a.file));
-    for (const a of want) scene.load.spritesheet(key + '/' + a.file, scene.cache.json.get(key).folder + a.file, { frameWidth: a.cell[0], frameHeight: a.cell[1] });
-    return want.length;
+    const json = scene.cache.json.get(key), want = new Map(sheets.filter((a) => a && a.file).flatMap((a) => (a.pages || [a.file]).map((file) => [file, a])).filter(([file]) => !scene.textures.exists(key + '/' + file)));
+    for (const [file, a] of want) {
+      scene.load.once('filecomplete-' + (a.rects ? 'image' : 'spritesheet') + '-' + key + '/' + file, () => ForgeSprite.ready(scene, key, file, a));
+      if (a.rects) scene.load.image(key + '/' + file, json.folder + file); else scene.load.spritesheet(key + '/' + file, json.folder + file, { frameWidth: a.cell[0], frameHeight: a.cell[1] });
+    }
+    return want.size;
+  }
+
+  /** A sheet has arrived. Without a grid, its frames are at the places that the JSON says. a: nothing for an icon. */
+  static ready(scene, key, file, a) {
+    const texture = scene.textures.get(key + '/' + file);
+    if (a && a.rects) a.rects.forEach((r, i) => { if (r && (a.pages ? a.pages[r[0]] : a.file) === file) texture.add(i, 0, r[1], r[2], r[3], r[4]); });
+    // a large painted figure is drawn smooth, also in a game with pixelArt: true
+    if (scene.cache.json.get(key).smooth) texture.setFilter(Phaser.Textures.FilterMode.LINEAR);
   }
 
   /** An effect is one movement without directions. */
@@ -139,10 +151,10 @@ class ForgeSprite extends Phaser.GameObjects.Container {
     }
   }
 
-  /** What is drawn now, from back to front: [{ key, a }], a = { file, cell, anchor, columns, lines }. */
+  /** What is drawn now, from back to front: [{ key, a }], a: what the JSON says of the sheet. */
   pictures() {
     const s = this.sheet, glow = this.own('effects'), list = [];
-    if (!s.order) { const a = s.animations[this.animation]; return [{ key: this.key, a }].concat(a.effects ? { key: this.key, a: Object.assign({}, a, { file: a.effects }) } : []); }
+    if (!s.order) { const a = s.animations[this.animation]; return [{ key: this.key, a }].concat(a.effects ? { key: this.key, a: a.effects } : []); }
     const pose = this.pose();
     for (const entry of s.order[this.direction]) { // "cape" is behind the body, "cape+" is the part of it before the body
       const l = this.layers[this.shown[entry.replace('+', '')]], a = l && l.animations[pose];
@@ -153,10 +165,15 @@ class ForgeSprite extends Phaser.GameObjects.Container {
 
   show() {
     const list = this.pictures(), turn = this.sheet.directions.indexOf(this.direction);
-    while (this.list.length < list.length) this.add(new Phaser.GameObjects.Image(this.scene, 0, 0, list[0].key + '/' + list[0].a.file, 0));
+    while (this.list.length < list.length) this.add(new Phaser.GameObjects.Image(this.scene, 0, 0, list[0].key + '/' + list[0].a.file));
     this.list.forEach((image, i) => {
-      image.setVisible(i < list.length);
-      if (i < list.length) { const { key, a } = list[i]; image.setTexture(key + '/' + a.file, (turn * a.lines + Math.floor(this.frame / a.columns)) * a.columns + (this.frame % a.columns)).setDisplayOrigin(a.anchor[0], a.anchor[1]); }
+      const { key, a } = list[i] || {}, count = a && a.rects ? a.rects.length / this.sheet.directions.length : 0, r = count && a.rects[turn * count + this.frame];
+      image.setVisible(!!a && (!count || !!r));
+      if (r) image.setTexture(key + '/' + (a.pages ? a.pages[r[0]] : a.file), turn * count + this.frame).setDisplayOrigin(-r[5], -r[6]);
+      else if (a && !count) {
+        const turns = a.turns || this.sheet.directions.length, file = a.pages ? a.pages[Math.floor(turn / turns)] : a.file;
+        image.setTexture(key + '/' + file, ((turn % turns) * a.lines + Math.floor(this.frame / a.columns)) * a.columns + (this.frame % a.columns)).setDisplayOrigin(a.anchor[0], a.anchor[1]);
+      }
     });
     return this;
   }

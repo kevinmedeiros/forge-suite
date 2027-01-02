@@ -45,7 +45,7 @@ func open(path: String) -> void:
 		animation = sheet.animations.keys()[0]
 	if not direction in sheet.directions:
 		direction = sheet.directions[0]
-	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR if sheet.get("smooth", false) else CanvasItem.TEXTURE_FILTER_NEAREST
 	if sheet.has("layers"):
 		equip("body")
 		_wear(wearing)
@@ -103,7 +103,8 @@ func _take(slot: String) -> Array[String]:
 			off.append(worn[slot])
 			for a: Dictionary in layer.animations.values(): # its textures are not needed any more
 				for part: Dictionary in [a, a.get("over", {}), a.get("effects", {})]:
-					_textures.erase(layer.folder.path_join(part.get("file", "")))
+					for page: String in part.get("pages", [part.get("file", "")]):
+						_textures.erase(layer.folder.path_join(page))
 		worn.erase(slot)
 	return off
 
@@ -191,9 +192,9 @@ func _draw() -> void:
 	var effects: Variant = _own("effects")
 	if not sheet.has("order"):
 		var a: Dictionary = sheet.animations[animation]
-		_put(a, a.file, file.get_base_dir())
+		_put(a, file.get_base_dir())
 		if effects != null:
-			_put(a, effects, file.get_base_dir())
+			_put(effects, file.get_base_dir())
 		return
 	var pose := _pose()
 	for entry: String in sheet.order[direction]: # "cape" is behind the body, "cape+" is the part of it before the body
@@ -204,18 +205,32 @@ func _draw() -> void:
 			if entry != slot:
 				a = a.get("over", {})
 			if a.has("file"):
-				_put(a, a.file, layer.folder)
+				_put(a, layer.folder)
 	if effects != null:
-		_put(effects, effects.file, effects.get("folder", file.get_base_dir()))
+		_put(effects, effects.get("folder", file.get_base_dir()))
 
 
-func _put(a: Dictionary, name: String, folder: String) -> void:
-	var path := folder.path_join(name)
+func _put(a: Dictionary, folder: String) -> void:
+	var turn: int = sheet.directions.find(direction)
+	var turns := int(a.get("turns", sheet.directions.size())) # directions in each file
+	var page := turn / turns
+	var from := Rect2()
+	var at := Vector2()
+	if a.has("rects"): # no grid: each frame has its own place
+		var r: Variant = a.rects[turn * a.rects.size() / sheet.directions.size() + frame]
+		if r == null:
+			return
+		page = int(r[0])
+		from = Rect2(r[1], r[2], r[3], r[4])
+		at = Vector2(r[5], r[6])
+	else:
+		var cell := Vector2(a.cell[0], a.cell[1])
+		from = Rect2(Vector2(frame % int(a.columns), turn % turns * int(a.lines) + frame / int(a.columns)) * cell, cell)
+		at = -Vector2(a.anchor[0], a.anchor[1])
+	var path := folder.path_join(a.pages[page] if a.has("pages") else a.file)
 	if not _textures.has(path):
 		_textures[path] = _load(path)
-	var cell := Vector2(a.cell[0], a.cell[1])
-	var row: int = sheet.directions.find(direction) * int(a.lines) + frame / int(a.columns)
-	draw_texture_rect_region(_textures[path], Rect2(-Vector2(a.anchor[0], a.anchor[1]), cell), Rect2(Vector2(frame % int(a.columns), row) * cell, cell))
+	draw_texture_rect_region(_textures[path], Rect2(at, from.size), from)
 
 
 ## From the project, or from a folder outside it (user://), for pieces that the game downloads.

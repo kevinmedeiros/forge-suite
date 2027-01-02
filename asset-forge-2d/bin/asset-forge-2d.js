@@ -4,7 +4,7 @@
 //   asset-forge-2d sheet <dir> --out <sheet.png> [--columns N] [--cell N] [--title TEXT]
 //   asset-forge-2d prompt <step> [--character TEXT] [--clothes TEXT] [--equipment TEXT] [--items "a; b"] [--style TEXT] [--robe]
 //   asset-forge-2d check-sheet <sheet.png...> [--kind turnaround|diagonal|items] [--count N]
-//   asset-forge-2d figure <figure.json> [--out <dir>]
+//   asset-forge-2d figure <figure.json> [--out <dir>] [--threads <n>]
 //   asset-forge-2d lab            (prints the paths to the lab pages)
 //   asset-forge-2d presets        (lists generators/presets)
 'use strict';
@@ -14,10 +14,12 @@ const { fileURLToPath } = require('url');
 const forge = require('../src/index');
 
 const FRAMEWORK = path.resolve(__dirname, '..');
-const FLAGS = ['traceback', 'robe']; // options without a value
+const FLAGS = ['traceback', 'robe', 'smooth']; // options without a value
 
 /** Wrong command line: exits with 2 and needs no traceback. */
 class UsageError extends Error {}
+/** JSON for people and games: a list of numbers stays in one line. */
+const toJSON = (v) => JSON.stringify(v, null, 2).replace(/\[\n\s+(-?[\d.e+-]+(?:,\n\s+-?[\d.e+-]+)*)\n\s+\]/g, (_, list) => '[' + list.replace(/\n\s+/g, ' ') + ']') + '\n';
 
 function parseArgs(argv) {
   const opts = { _: [] };
@@ -117,7 +119,7 @@ async function build(opts) {
     saveJSON(name, obj) {
       const file = path.join(outDir, name.endsWith('.json') ? name : name + '.json');
       fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.writeFileSync(file, JSON.stringify(obj, null, 2) + '\n');
+      fs.writeFileSync(file, toJSON(obj));
       written.push(file);
       return file;
     },
@@ -181,7 +183,8 @@ function checkSheet(opts) {
 /** Sheets of effects, with their JSON and an animated preview. */
 function effect(opts) {
   const E = forge.effects, all = Object.keys(E.EFFECTS), names = opts._.slice(1).flatMap((n) => (n === 'all' ? all : [n])), o = {};
-  onlyOptions(opts, ['out', 'size', 'colors', 'angle', 'frames', 'seed']);
+  onlyOptions(opts, ['out', 'size', 'colors', 'angle', 'frames', 'seed', 'smooth']);
+  if (opts.smooth) o.smooth = true;
   if (!names.length) throw new UsageError('effect needs a name: ' + all.join(', ') + ' or all');
   for (const n of names) if (!all.includes(n)) throw new UsageError('Unknown effect: ' + n + ' (have ' + all.join(', ') + ')');
   for (const k of ['size', 'frames', 'seed']) if (opts[k] !== undefined) o[k] = countOf(opts, k);
@@ -190,9 +193,9 @@ function effect(opts) {
   const outDir = path.resolve(valueOf(opts, 'out') || 'out');
   fs.mkdirSync(outDir, { recursive: true });
   for (const name of new Set(names)) {
-    const r = E.sheet(name, o), file = (end) => path.join(outDir, name + end), back = (c) => { const d = new Uint8ClampedArray(c.data.length); for (let i = 0; i < d.length; i += 4) { const on = c.data[i + 3] > 0; d[i] = on ? c.data[i] : 48; d[i + 1] = on ? c.data[i + 1] : 54; d[i + 2] = on ? c.data[i + 2] : 66; d[i + 3] = 255; } return { data: d, ms: r.info.ms }; };
+    const r = E.sheet(name, o), file = (end) => path.join(outDir, name + end), back = (c) => { const d = new Uint8ClampedArray(c.data.length); for (let i = 0; i < d.length; i += 4) { const on = c.data[i + 3] / 255; [48, 54, 66].forEach((v, e) => { d[i + e] = v + (c.data[i + e] - v) * on; }); d[i + 3] = 255; } return { data: d, ms: r.info.ms }; };
     forge.savePNG(r.image, file('.png'));
-    fs.writeFileSync(file('.json'), JSON.stringify(Object.assign({ name, file: name + '.png' }, r.info), null, 2) + '\n');
+    fs.writeFileSync(file('.json'), toJSON(Object.assign({ name, file: name + '.png' }, o.smooth ? { smooth: true } : {}, r.info)));
     fs.writeFileSync(file('_preview.png'), forge.encodeAPNG(r.frames[0].width, r.frames[0].height, r.frames.map(back)));
     console.log(name + ': ' + r.info.frames + ' frames of ' + r.info.cell.join('x') + ', ' + r.info.ms + ' ms each' + (r.info.loop ? ', loop' : ''));
   }
@@ -200,18 +203,18 @@ function effect(opts) {
 }
 
 /** Sprite sheets of a drawn character, as a JSON file describes them. */
-function figure(opts) {
-  const file = opts._[1];
-  onlyOptions(opts, ['out']);
+async function figure(opts) {
+  const file = opts._[1], threads = opts.threads === undefined ? 0 : countOf(opts, 'threads');
+  onlyOptions(opts, ['out', 'threads']);
   if (!file) throw new UsageError('figure needs a JSON file');
   const outDir = path.resolve(valueOf(opts, 'out') || path.join(path.dirname(path.resolve(file)), 'out')), started = Date.now();
   let n = 0;
-  forge.figureFile.build(path.resolve(file), (name, v) => {
+  await forge.figureFile.buildAll(path.resolve(file), (name, v) => {
     const target = path.join(outDir, name);
     fs.mkdirSync(path.dirname(target), { recursive: true });
-    if (Buffer.isBuffer(v)) fs.writeFileSync(target, v); else if (v.data && v.width) forge.savePNG(v, target); else fs.writeFileSync(target, JSON.stringify(v, null, 2) + '\n');
+    if (Buffer.isBuffer(v)) fs.writeFileSync(target, v); else if (v.data && v.width) forge.savePNG(v, target); else fs.writeFileSync(target, toJSON(v));
     n++;
-  }, (text) => console.log(text));
+  }, (text) => console.log(text), threads);
   console.log(n + ' file(s) -> ' + path.relative(process.cwd(), outDir) + ' (' + ((Date.now() - started) / 1000).toFixed(1) + ' s)');
 }
 

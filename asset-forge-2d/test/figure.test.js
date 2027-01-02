@@ -119,7 +119,7 @@ test('a figure in the pose of the sheet is the drawing', () => {
   let both = 0, one = 0;
   for (let y = 0; y < im.height; y++) for (let x = 0; x < im.width; x++) {
     const X = Math.round(r.front + ((x + 0.5 - im.width / 2) * r.height) / H), Y = Math.round(r.base - ((c.ground - y - 0.5) * r.height) / H);
-    const drawn = Y >= 0 && Y < r.img.height && X >= r.V.front.x0 && X <= r.V.front.x1 && r.img.data[(Y * r.img.width + X) * 4 + 3] > 127, made1 = im.data[(y * im.width + x) * 4 + 3] > 0;
+    const drawn = Y >= 0 && Y < r.img.height && X >= r.V.front.x0 && X <= r.V.front.x1 && r.img.data[(Y * r.img.width + X) * 4 + 3] > 127, made1 = im.data[(y * im.width + x) * 4 + 3] > 127;
     if (drawn && made1) both++; else if (drawn || made1) one++;
   }
   assert.ok(both / (both + one) > 0.88, 'overlap ' + (both / (both + one)).toFixed(3));
@@ -173,7 +173,7 @@ test('more frames for a second make more frames, and the movement lasts the same
 });
 
 test('the face is the same picture in every frame, and only the hair swings', () => {
-  const still = figure.create({ height: 64, sway: 0, body: sheet({ height: 480 }), diagonal: sheet({ height: 480, figures: ['front', 'front', 'back', 'back'] }) }), soft = hero(), H = soft.height;
+  const still = figure.create({ height: 64, look: 'pixel', sway: 0, body: sheet({ height: 480 }), diagonal: sheet({ height: 480, figures: ['front', 'front', 'back', 'back'] }) }), soft = figure.create({ height: 64, look: 'pixel', body: sheet({ height: 480 }), diagonal: sheet({ height: 480, figures: ['front', 'front', 'back', 'back'] }) }), H = soft.height;
   const shots = (c, animation, direction) => {
     const list = new Set(), side = Math.round(Math.sin((figure.YAW[direction] * Math.PI) / 180) * 2);
     for (let i = 0; i < 12; i++) {
@@ -207,9 +207,35 @@ test('the sheets have what the manifest says, in every direction', () => {
     }
   }
   // the trail of the blade is only there during the blow
-  const a = r.manifest.animations.attack, fx = r.files[a.effects], used = Array.from({ length: a.frames }, (_, i) => { let n = 0; for (let y = 0; y < a.cell[1]; y++) for (let x = 0; x < a.cell[0]; x++) if (fx.data[((Math.floor(i / a.columns) * a.cell[1] + y) * fx.width + (i % a.columns) * a.cell[0] + x) * 4 + 3]) n++; return n; });
-  assert.ok(used[0] === 0 && used[a.frames - 1] === 0 && Math.max(...used) > 60, 'trail: ' + used);
+  const a = r.manifest.animations.attack.effects, fx = r.files[a.file], count = r.manifest.animations.attack.frames, used = Array.from({ length: count }, (_, i) => { let n = 0; for (let y = 0; y < a.cell[1]; y++) for (let x = 0; x < a.cell[0]; x++) if (fx.data[((Math.floor(i / a.columns) * a.cell[1] + y) * fx.width + (i % a.columns) * a.cell[0] + x) * 4 + 3]) n++; return n; });
+  assert.ok(used[0] === 0 && used[count - 1] === 0 && Math.max(...used) > 60, 'trail: ' + used);
   assert.deepEqual(Object.keys(c.render({ name: 'hero', animations: ['attack'], directions: 1, fps: 6, effects: false }).files), ['hero_attack.png']);
+});
+
+test('a painted figure has soft edges and is solid inside, and pixel art has hard edges and few colours', () => {
+  const body = sheet({ height: 480 }), o = { animation: 'walk', time: 0.3, direction: 'e' }, count = (im) => {
+    const r = { soft: 0, solid: 0, lost: 0, colours: new Set() }, a = (x, y) => im.data[(y * im.width + x) * 4 + 3];
+    for (let y = 2; y < im.height - 2; y++) for (let x = 2; x < im.width - 2; x++) {
+      const v = a(x, y); if (!v) continue;
+      r.colours.add([...im.data.subarray((y * im.width + x) * 4, (y * im.width + x) * 4 + 3)].join()); if (v === 255) { r.solid++; continue; }
+      r.soft++; let near1 = false; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (!a(x + i, y + j)) near1 = true; if (!near1) r.lost++;
+    }
+    return r;
+  };
+  const fine = count(figure.create({ height: 128, body }).still(o)), hard = count(figure.create({ height: 128, look: 'pixel', body }).still(o));
+  assert.ok(fine.soft > 150 && fine.soft < fine.solid * 0.25 && fine.colours.size > 256, JSON.stringify([fine.soft, fine.solid, fine.colours.size])); assert.ok(fine.lost <= fine.solid * 0.004, fine.lost + ' of ' + fine.solid + ' pixels inside the figure let the game show through');
+  assert.ok(hard.soft === 0 && hard.colours.size <= 64, JSON.stringify([hard.soft, hard.colours.size]));
+  assert.equal(figure.create({ body }).height, 256); assert.equal(figure.create({ body, look: 'pixel' }).height, 128);
+});
+
+test('directions that do not fit in a sheet go on in another file, with the same frames', () => {
+  const c = hero(), o = { name: 'h', outfit: { items: ['sword'] }, animations: ['attack'], directions: 8, fps: 6 }, one = c.render(o), many = c.render(Object.assign({ maxSize: 420 }, o)), A = one.manifest.animations.attack, B = many.manifest.animations.attack;
+  const at = (r, a, dir, i) => { const turns = a.turns || 8, im = r.files[a.pages ? a.pages[Math.floor(dir / turns)] : a.file], X = (i % a.columns) * a.cell[0], Y = ((dir % turns) * a.lines + Math.floor(i / a.columns)) * a.cell[1], out = []; for (let y = 0; y < a.cell[1]; y++) out.push(Buffer.from(im.data.subarray(((Y + y) * im.width + X) * 4, ((Y + y) * im.width + X + a.cell[0]) * 4))); return Buffer.concat(out); };
+  assert.equal(A.pages, undefined); assert.ok(B.pages.length > 1 && B.pages[0] === B.file && B.pages[1] === 'h_attack_2.png' && B.turns * B.pages.length >= 8, JSON.stringify(B.pages)); assert.deepEqual(many.warnings, []);
+  for (const im of Object.values(many.files)) assert.ok(im.width <= 420 && im.height <= 420, im.width + 'x' + im.height);
+  for (const [a, b] of [[A, B], [A.effects, B.effects]]) for (let d = 0; d < 8; d++) for (let i = 0; i < A.frames; i++) assert.ok(at(one, a, d, i).equals(at(many, b, d, i)), a.file + ' direction ' + d + ' frame ' + i);
+  assert.ok(Buffer.compare(forge.figureFile.preview(one), forge.figureFile.preview(many)) === 0, 'the same preview');
+  assert.match(c.render(Object.assign({}, o, { maxSize: 50 })).warnings.join(), /more than 50 pixels: some devices cannot load it/);
 });
 
 test('the anchor is a whole pixel with any height and any length of a weapon', () => {
@@ -228,17 +254,21 @@ test('the same input gives the same bytes', () => {
 test('layers put together are the figure rendered at once', () => {
   const c = hero(), o = { animations: ['attack', 'die'], directions: ['s', 'n', 'e'], fps: 4 }, L = c.layers(Object.assign({ items: ['sword', 'cape'] }, o)), R = c.render(Object.assign({ outfit: { head: 'steel', boots: 'steel', items: ['sword', 'cape'] }, effects: false }, o)), S = 400;
   const chosen = { head: 'head_steel', chest: 'chest_body', gloves: 'gloves_body', legs: 'legs_body', boots: 'boots_steel', weapon: 'item_sword', cape: 'item_cape' };
-  const put = (out, im, a, d, i) => { const X = (i % a.columns) * a.cell[0], Y = (d * a.lines + Math.floor(i / a.columns)) * a.cell[1]; for (let y = 0; y < a.cell[1]; y++) for (let x = 0; x < a.cell[0]; x++) { const k = ((Y + y) * im.width + X + x) * 4; if (im.data[k + 3]) out.set((y - a.anchor[1] + S / 2) * S + x - a.anchor[0] + S / 2, [...im.data.subarray(k, k + 3)]); } };
+  const put = (out, files, a, count, d, i) => { // as the game does it, over what is there
+    const r = figure.locate(a, count, d, o.directions.length, i); if (!r) return; const im = files[r.file];
+    for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const k = ((r.y + y) * im.width + r.x + x) * 4, v = im.data[k + 3] / 255, q = (y + r.top + S / 2) * S + x + r.left + S / 2; if (!v) continue; const old = out.get(q) || [0, 0, 0, 0], all = v + old[3] * (1 - v); out.set(q, [0, 1, 2].map((e) => (im.data[k + e] * v + old[e] * old[3] * (1 - v)) / all).concat(all)); }
+  };
   for (const name of o.animations) {
-    let all = 0, other = 0, paint = 0;
+    let all = 0, other = 0, paint = 0, gap = 0;
     o.directions.forEach((dir, d) => {
       for (let i = 0; i < L.manifest.animations[name].frames; i++) {
         const a = new Map(), b = new Map();
-        for (const entry of L.manifest.order[dir]) { const l = L.manifest.layers[chosen[entry.replace('+', '')]], e = l && l.animations[name], q = e && (entry.endsWith('+') ? e.over : e); if (q && q.file) put(a, L.files[q.file], q, d, i); }
-        put(b, R.files[R.manifest.animations[name].file], R.manifest.animations[name], d, i);
-        for (const q of new Set([...a.keys(), ...b.keys()])) { all++; if (a.has(q) !== b.has(q)) other++; else if (a.get(q).reduce((n, v, e) => n + Math.abs(v - b.get(q)[e]), 0) > 120) paint++; }
+        for (const entry of L.manifest.order[dir]) { const l = L.manifest.layers[chosen[entry.replace('+', '')]], e = l && l.animations[name], q = e && (entry.endsWith('+') ? e.over : e); if (q && q.file) put(a, L.files, q, L.manifest.animations[name].frames, d, i); }
+        put(b, R.files, R.manifest.animations[name], R.manifest.animations[name].frames, d, i);
+        for (const q of new Set([...a.keys(), ...b.keys()])) { const u = a.get(q) || [0, 0, 0, 0], v = b.get(q) || [0, 0, 0, 0]; all++; if (Math.abs(u[3] - v[3]) > 0.35) other++; else if (u[3] > 0.8 && [0, 1, 2].reduce((n, e) => n + Math.abs(u[e] - v[e]), 0) > 120) paint++; if (v[3] === 1 && u[3] < 0.85) gap++; }
       }
     });
+    assert.ok(gap / all < 0.002, name + ': ' + gap + ' pixels between two pieces let the game show through');
     assert.ok(other / all < 0.03, name + ': ' + ((other / all) * 100).toFixed(1) + '% of the silhouette is different');
     assert.ok(paint / all < 0.05, name + ': ' + ((paint / all) * 100).toFixed(1) + '% of the pixels have another colour');
   }
@@ -252,7 +282,14 @@ test('equipment that is made later fits, a staff has its own poses, and each pie
   const axe = make({ items: { axe: { kind: 'weapon', image: objects(), index: 0, length: 0.5 }, sword: { kind: 'weapon', image: objects(), index: 0 } } }).layers(Object.assign({ body: false, sets: [], items: ['axe'] }, o)).manifest; // another day, another weapon
   assert.deepEqual(Object.values(axe.animations).map((a) => [a.frames, a.ms]), Object.values(A.animations).map((a) => [a.frames, a.ms]));
   // each sheet is as small as what it has
-  const c = A.layers.chest_steel.animations.run.cell, b = A.layers.boots_steel.animations.run.cell; assert.ok(b[0] * b[1] < c[0] * c[1], 'boots ' + b + ', chest ' + c);
+  const area = (id) => { const im = all.files[A.layers[id].animations.run.file]; return im.width * im.height; }, grid = first.layers(Object.assign({ pack: false }, o)), pixels = (r) => Object.values(r.files).reduce((n, im) => n + im.width * im.height, 0);
+  assert.ok(area('boots_steel') < area('chest_steel')); assert.ok(pixels(all) < pixels(grid) * 0.6, pixels(all) + ' pixels, ' + pixels(grid) + ' in a grid');
+  for (const [id, l] of Object.entries(A.layers)) for (const [name, a] of Object.entries(l.animations)) { // the same frames in the two ways
+    const g = grid.manifest.layers[id].animations[name], count = A.animations[name].frames; if (!a.file) { assert.equal(g.file, undefined); continue; }
+    assert.equal(a.rects.length, count * 2);
+    const seen = (r, files) => { const out = new Map(); if (r) for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const im = files[r.file], k = ((r.y + y) * im.width + r.x + x) * 4; if (im.data[k + 3]) out.set((x + r.left) + ',' + (y + r.top), im.data.subarray(k, k + 4).join()); } return out; };
+    for (const [d, i] of [[0, 0], [1, 1], [1, count - 1]]) assert.deepEqual(seen(figure.locate(a, count, d, 2, i), all.files), seen(figure.locate(g, count, d, 2, i), grid.files), id + ' ' + name);
+  }
   // the trail and the blow belong to the weapon, the dust to everybody
   const w = A.layers.item_sword.animations.attack, hand = A.animations.attack.event; assert.ok(w.effects && all.files[w.effects.file] && w.event.points.s); assert.equal(hand.frame, w.event.frame); assert.notDeepEqual(hand.points, w.event.points); assert.ok(all.files[A.animations.run.effects.file] && !A.animations.attack.effects && !A.layers.item_sword.animations['run@weapon'].effects);
   for (const id of ['chest_steel', 'boots_steel', 'gloves_steel', 'item_sword']) { const im = all.files[A.layers[id].icon]; let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (const q of ink(im)) { const x = q % 32, y = (q - x) / 32; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } assert.equal(im.width, 32); assert.ok(x0 > 0 && y0 > 0 && x1 < 31 && y1 < 31 && Math.max(x1 - x0, y1 - y0) >= 24, id + ' ' + [x0, y0, x1, y1]); }
@@ -439,13 +476,16 @@ test('CLI: ask for a sheet, check it and make the character', () => {
   const run = cli('figure', 'hero.json', '--out', 'out');
   assert.equal(run.status, 0, run.stderr);
   const info = JSON.parse(fs.readFileSync(path.join(dir, 'out', 'hero.json'), 'utf8')), layers = JSON.parse(fs.readFileSync(path.join(dir, 'out', 'layers.json'), 'utf8'));
-  const files = Object.values(info.animations).flatMap((a) => [a.file, a.effects]).concat(Object.values(layers.layers).flatMap((l) => Object.values(l.animations).flatMap((a) => [a.file, a.over && a.over.file, a.effects && a.effects.file]).concat(l.icon)), 'hero_preview.png').filter(Boolean);
+  const files = Object.values(info.animations).flatMap((a) => [a.file, a.effects && a.effects.file]).concat(Object.values(layers.layers).flatMap((l) => Object.values(l.animations).flatMap((a) => [a.file, a.over && a.over.file, a.effects && a.effects.file]).concat(l.icon)), 'hero_preview.png').filter(Boolean);
   assert.ok(files.length > 10);
   for (const f of files) assert.ok(forge.loadPNG(path.join(dir, 'out', f)).width > 0, f);
+  const again = cli('figure', 'hero.json', '--out', 'out3', '--threads', '3'), names = fs.readdirSync(path.join(dir, 'out')); // the movements made at the same time
+  assert.equal(again.status, 0, again.stderr); assert.equal(again.stdout.replace(/\n[^\n]+\n$/, ''), run.stdout.replace(/\n[^\n]+\n$/, '')); assert.deepEqual(fs.readdirSync(path.join(dir, 'out3')), names);
+  for (const f of names) assert.ok(fs.readFileSync(path.join(dir, 'out', f)).equals(fs.readFileSync(path.join(dir, 'out3', f))), f + ' is another file when it is made by threads');
 
   for (const [args, status, message] of [
     [['figure', 'refused.json'], 1, /cannot be used:\n- The arms touch[^\n]+Ask for/], [['figure', 'odd.json'], 1, /unknown key armour \(have height, look, sway, body/], [['figure', 'broken.json'], 1, /broken\.json: /], [['figure', 'photo.json'], 1, /is a JPEG picture\. Convert it to PNG/],
-    [['figure', 'missing.json'], 1, /Picture not found: .*none\.png/], [['figure', 'nothing.json'], 1, /file not found/], [['figure'], 2, /needs a JSON file/], [['prompt'], 2, /needs a step: character, body, equipment, diagonal, items/], [['prompt', 'character'], 2, /needs --character/],
+    [['figure', 'missing.json'], 1, /Picture not found: .*none\.png/], [['figure', 'nothing.json'], 1, /file not found/], [['figure'], 2, /needs a JSON file/], [['figure', 'refused.json', '--threads', '2'], 1, /cannot be used:\n- The arms touch/], [['figure', 'hero.json', '--threads', 'x'], 2, /--threads must be a positive integer/], [['prompt'], 2, /needs a step: character, body, equipment, diagonal, items/], [['prompt', 'character'], 2, /needs --character/],
     [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['prompt', 'items', '--items', 'a sword', '--robe'], 2, /--robe is for prompt character, body and equipment/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
   ]) { const r = cli(...args); assert.equal(r.status, status, args.join(' ') + ': ' + r.stderr); assert.match(r.stderr, message); assert.ok(!/\n\s+at .+:\d+:\d+/.test(r.stderr), r.stderr); }
   fs.rmSync(dir, { recursive: true, force: true });

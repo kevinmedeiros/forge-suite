@@ -82,6 +82,15 @@ test('a non-periodic texture (clamped noise) fails the seamlessness check', () =
   assert.ok(s.horizontal.ratio > 1.25);
 });
 
+test('a PNG with many colours is stored in less space and comes back the same', () => {
+  const zlib = require('zlib'), W = 120, H = 90, make = (fn) => { const d = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d.set(fn(x, y), (y * W + x) * 4); return d; };
+  const painting = make((x, y) => [120 + 90 * Math.sin(x / 17 + y / 31), 90 + y + 30 * Math.cos(x / 9), (x * y) / 60, x < 20 ? 0 : x < 26 ? (x - 20) * 42 : 255]), pixels = make((x, y) => ((x >> 3) + (y >> 3)) % 2 ? [200, 60, 30, 255] : [0, 0, 0, 0]);
+  const rows = (buf) => { const at = buf.indexOf('IDAT'), raw = zlib.inflateSync(buf.subarray(at + 4, at + 4 + buf.readUInt32BE(at - 4))); return Array.from({ length: H }, (_, y) => raw[y * (W * 4 + 1)]); };
+  const a = forge.encodePNG(W, H, painting), b = forge.encodePNG(W, H, pixels), plain = Buffer.alloc((W * 4 + 1) * H); for (let y = 0; y < H; y++) Buffer.from(painting.buffer).copy(plain, y * (W * 4 + 1) + 1, y * W * 4, (y + 1) * W * 4);
+  assert.ok(a.length < zlib.deflateSync(plain, { level: 9 }).length * 0.8, a.length + ' bytes'); assert.ok(rows(a).some((f) => f > 0) && rows(b).every((f) => f === 0));
+  for (const [buf, data] of [[a, painting], [b, pixels]]) { const im = forge.decodePNG(buf); assert.deepEqual([im.width, im.height], [W, H]); assert.ok(Buffer.from(im.data).equals(Buffer.from(data.buffer))); }
+});
+
 test('PNG output: dimensions, RGBA color type, alpha channel preserved', () => {
   const dir = tmpdir();
   const p = forge.icons.potion({ size: 40 });
