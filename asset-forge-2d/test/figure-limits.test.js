@@ -101,7 +101,10 @@ test('an arm with a shield stays at the side in a blow, and a movement can say w
   for (const name of ['attack', 'thrust']) for (let i = 0; i <= 20; i++) { const b = turn.posed(c.rig, arm(name, i / 20, true)), J = c.rig.hand, h = b[turn.B['hand.L']], e = b[turn.B.head].at, p = turn.add(turn.apply(h.M, [Math.abs(J[0]), J[1], J[2]]), h.T); assert.ok(p[1] < e[1], name + ' ' + i / 20 + ': the shield is not behind the head'); }
 });
 
-test('a blow that is seen from behind is not hidden by the back', () => {
+test('a blow that is seen from behind is not hidden by the back, and a movement can have keys for some directions', () => {
   const c = figure.create({ height: 64, body, items: { sword: sword() } }), [x, y, z] = c.rig.hand;
-  for (const t of [0.46, 0.55, 0.7]) { const b = turn.posed(c.rig, c.motion('attack').at(t, 180, { weapon: true }))[turn.B.tool], point = turn.add(turn.apply(b.M, [-x, y, z + 0.48]), b.T); assert.ok(point[0] < -0.3, 'the point is beside the body: ' + point[0].toFixed(2)); }
+  for (const [name, t, least] of [['attack', 0.46, 0.3], ['attack', 0.55, 0.3], ['attack', 0.7, 0.3], ['thrust', 0.43, 0.2], ['thrust', 0.5, 0.2]]) { const b = turn.posed(c.rig, c.motion(name).at(t, 180, { weapon: true }))[turn.B.tool], point = turn.add(turn.apply(b.M, [-x, y, z + 0.48]), b.T); assert.ok(point[0] < -least, name + ': the point is beside the body: ' + point[0].toFixed(2)); }
+  const key = (v) => [[0, { armR: [v, 0, 0, 0] }]], m = motions.motion({ duration: 400, keys: key(1), by: [{ yaws: [90], keys: key(2) }, { yaws: [180, 270], keys: key(3) }] }, 'wave');
+  assert.deepEqual([0, 90, 180, 270, -90, 45].map((yaw) => m.at(0, yaw, {}).armR[0]), [1, 2, 3, 3, 3, 1]);
+  for (const by of [{ keys: key(1) }, { yaws: [90] }, [{ yaws: [90], keys: [[0.5, {}], [0.2, {}]] }], { yaws: [90], keys: [[0, { arm: 1 }]] }]) assert.throws(() => motions.motion({ duration: 400, keys: key(1), by }, 'wave'), /by|must grow|unknown part/);
 });

@@ -90,8 +90,8 @@ function run(t, yaw, has) {
 const ATTACK = [
   [0, {}],
   [0.12, { stretch: 0.92, root: [0, -0.1, -0.03], hips: [2, -24, 0], spine: [15, -34, 0], head: [-6, 28, 0], armR: [30, 48, 80, -8], armL: [38, 16, 58, -8], blade: [64, -24, 18], shield: [38, 16, 70, -16] }],
-  [0.25, { stretch: 1.06, root: [-0.01, -0.035, -0.085], hips: [-5, -32, 0], spine: [-14, -46, -7], head: [0, 41, 0], armR: [112, 36, 42, -8], armL: [70, 8, 30, 0], blade: [118, -28, 10], footL: [0.006, 0.07, 0.15, 16, 6], footR: [0.01, 0, -0.1, 0, 42], shield: [58, 14, 56, -22] }],
-  [0.35, { stretch: 1.075, root: [-0.012, -0.03, -0.1], hips: [-6, -35, 0], spine: [-18, -50, -8], head: [2, 44, 0], armR: [120, 34, 38, -10], armL: [78, 7, 24, 0], blade: [128, -30, 10], footL: [0.006, 0.1, 0.22, 20, 6], footR: [0.01, 0, -0.1, 0, 44], shield: [55, 18, 52, -24] }],
+  [0.25, { stretch: 1.06, root: [-0.01, -0.035, -0.085], hips: [-5, -32, 0], spine: [-14, -46, -7], head: [0, 41, 0], armR: [108, 44, 50, -8], armL: [70, 8, 30, 0], blade: [118, -28, 10], footL: [0.006, 0.07, 0.15, 16, 6], footR: [0.01, 0, -0.1, 0, 42], shield: [58, 14, 56, -22] }],
+  [0.35, { stretch: 1.075, root: [-0.012, -0.03, -0.1], hips: [-6, -35, 0], spine: [-18, -50, -8], head: [2, 44, 0], armR: [116, 42, 46, -10], armL: [78, 7, 24, 0], blade: [128, -30, 10], footL: [0.006, 0.1, 0.22, 20, 6], footR: [0.01, 0, -0.1, 0, 44], shield: [55, 18, 52, -24] }],
   [0.41, { stretch: 1.1, root: [0, -0.08, 0.1], hips: [6, -4, 0], spine: [12, -8, 2], head: [-6, 10, 0], armR: [138, 11, 6, 4], armL: [6, 24, 50, 0], blade: [85, 26, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -18, 36], shield: [30, 24, 65, -28] }],
   [0.47, { stretch: 1, root: [0, -0.15, 0.17], hips: [12, 14, 0], spine: [30, 22, 6], head: [-17, -16, 0], armR: [79, -1, 4, 4], armL: [-44, 30, 40, 0], blade: [6, 34, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -38, 32], shield: [6, 28, 74, -30] }],
   [0.55, { stretch: 0.9, root: [0, -0.19, 0.19], hips: [14, 18, 0], spine: [31, 24, 7], head: [-20, -24, 0], armR: [56, 16, 16, -4], armL: [-58, 34, 36, 0], blade: [-18, 24, 4], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -44, 32], shield: [-10, 30, 74, -26] }],
@@ -100,17 +100,21 @@ const ATTACK = [
   [1, {}],
 ];
 // seen from behind, a blow across the body would end hidden by the back: there the blade comes down on the outer side of its own arm
-const ATTACKBACK = ATTACK.map(([t, p], i) => [t, Object.assign({}, p, { 4: { spine: [12, -20, 2], armR: [134, 24, 8, -4], blade: [92, -14, 0] }, 5: { hips: [12, 2, 0], spine: [28, -4, 4], head: [-16, 4, 0], armR: [84, 30, 8, -6], blade: [14, -34, 6] }, 6: { hips: [14, 2, 0], spine: [30, -4, 5], head: [-19, 2, 0], armR: [56, 36, 18, -6], blade: [-14, -46, 10] }, 7: { hips: [13, 1, 0], spine: [28, -5, 4], head: [-17, 3, 0], armR: [52, 36, 22, -6], blade: [-12, -45, 12] }, 8: { spine: [12, -12, 1], head: [-6, 10, 0], armR: [22, 30, 28, 0], blade: [-16, -32, 30] } }[i])]);
+const changed = (keys, by) => keys.map(([t, p], i) => [t, Object.assign({}, p, by[i])]);
+const ATTACKBACK = changed(ATTACK, { 4: { spine: [12, -20, 2], armR: [134, 24, 8, -4], blade: [92, -14, 0] }, 5: { hips: [12, 2, 0], spine: [28, -4, 4], head: [-16, 4, 0], armR: [84, 30, 8, -6], blade: [14, -34, 6] }, 6: { hips: [14, 2, 0], spine: [30, -4, 5], head: [-19, 2, 0], armR: [56, 36, 18, -6], blade: [-14, -46, 10] }, 7: { hips: [13, 1, 0], spine: [28, -5, 4], head: [-17, 3, 0], armR: [52, 36, 22, -6], blade: [-12, -45, 12] }, 8: { spine: [12, -12, 1], head: [-6, 10, 0], armR: [22, 30, 28, 0], blade: [-16, -32, 30] } });
+// seen from the front, it would end on its own boot: there it goes on to the other side
+const ATTACKFRONT = changed(ATTACK, { 6: { armR: [60, 8, 20, -4], blade: [-10, 46, 4] }, 7: { armR: [56, 9, 24, -4], blade: [-8, 43, 8] } });
 const THRUST = [
   [0, {}],
   [0.16, { stretch: 0.92, root: [0, -0.11, -0.05], hips: [2, -32, 0], spine: [10, -44, 0], head: [-7, 40, 0], armR: [-25, 22, 96, 0], armL: [44, 24, 70, -6], blade: [4, 4, 30], footR: [0.01, 0, -0.1, 0, 44], shield: [44, 20, 78, -20] }],
   [0.34, { stretch: 0.89, root: [0, -0.13, -0.1], hips: [3, -38, 0], spine: [12, -52, 0], head: [-8, 47, 0], armR: [-38, 22, 108, 0], armL: [50, 27, 76, -6], blade: [4, 4, 28], footL: [0.006, 0.05, 0.18, 14, 6], footR: [0.01, 0, -0.1, 0, 48], shield: [48, 18, 84, -24] }],
-  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [18, 29, 0], head: [-15, -26, 0], armR: [80, 22, 10, -4], armL: [-52, 28, 20, 0], blade: [16, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36], shield: [6, 30, 78, -28] }],
-  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [21, 33, 0], head: [-18, -32, 0], armR: [84, 22, 9, -4], armL: [-66, 30, 10, 0], blade: [17, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36], shield: [-4, 32, 78, -28] }],
-  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [20, 31, 0], head: [-16, -28, 0], armR: [77, 22, 16, -4], armL: [-60, 29, 16, 0], blade: [10, 4, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36], shield: [0, 30, 76, -26] }],
+  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [18, 26, 0], head: [-15, -26, 0], armR: [81, 20, 14, -4], armL: [-52, 28, 20, 0], blade: [14, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36], shield: [6, 30, 78, -28] }],
+  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [21, 28, 0], head: [-18, -32, 0], armR: [83, 20, 13, -4], armL: [-66, 30, 10, 0], blade: [14, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36], shield: [-4, 32, 78, -28] }],
+  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [20, 26, 0], head: [-16, -28, 0], armR: [77, 20, 20, -4], armL: [-60, 29, 16, 0], blade: [11, 4, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36], shield: [0, 30, 76, -26] }],
   [0.84, { stretch: 1.01, root: [0, -0.08, 0.08], hips: [2, -4, 0], spine: [11, -4, 0], head: [-6, 4, 0], armR: [24, 16, 32, 0], armL: [4, 20, 50, 0], blade: [-6, -4, 40], footL: [0.006, 0.05, 0.25, 8, 6], footR: [0.01, 0, -0.1, -10, 36], shield: [14, 26, 64, -14] }],
   [1, {}],
 ];
+const THRUSTBACK = changed(THRUST, { 3: { hips: [10, 8, 0], spine: [18, 8, 0], head: [-15, -10, 0], armR: [78, 40, 12, -4], blade: [14, -18, 20] }, 4: { hips: [12, 10, 0], spine: [21, 9, 0], head: [-18, -12, 0], armR: [80, 42, 12, -4], blade: [14, -19, 20] }, 5: { hips: [11, 9, 0], spine: [20, 8, 0], head: [-16, -10, 0], armR: [74, 38, 18, -4], blade: [11, -17, 20] } }); // beside the head, and not behind it
 // the blade goes up across the body, the blow pushes it and the whole body back, and the knees stop it
 const guard = (arm, side) => [
   [0, {}],
@@ -139,12 +143,14 @@ const CAST = [
   [0.15, { stretch: 0.93, root: [0, -0.1, -0.02], hips: [2, -12, 0], spine: [18, -10, 0], head: [2, 8, 0], armR: [-12, 29, 58, 0], armL: [34, 0, 112, 0], blade: [2, -24, 38] }],
   [0.32, { stretch: 1.04, root: [0, -0.045, -0.08], hips: [-4, 6, 0], spine: [-9, 26, 0], head: [-2, -24, 0], armR: [-16, 34, 74, 0], armL: [6, 20, 132, 0], blade: [18, -12, 36], footL: [0.006, 0.06, 0.13, 14, 6], footR: [0.01, 0, -0.1, 0, 36] }],
   [0.42, { stretch: 1.06, root: [0, -0.035, -0.095], hips: [-5, 9, 0], spine: [-13, 32, 0], head: [0, -29, 0], armR: [-20, 36, 82, 0], armL: [-4, 24, 136, 0], blade: [24, -8, 36], footL: [0.006, 0.1, 0.2, 18, 6], footR: [0.01, 0, -0.1, 0, 36], open: [0, 0.4] }],
-  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-40, 38, 96, 0], armL: [96, -2, 2, 0], blade: [24, -44, 36], handL: [0, 78, -50], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40], open: [0, 1] }],
-  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-46, 38, 98, 0], armL: [92, -2, 8, 0], blade: [18, -48, 36], handL: [0, 80, -56], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40], open: [0, 1] }],
-  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-38, 36, 92, 0], armL: [86, 0, 16, 0], blade: [16, -44, 36], handL: [0, 72, -46], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40], open: [0, 0.9] }],
+  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-36, 48, 92, 0], armL: [96, 18, 6, 0], blade: [24, -44, 36], handL: [0, 78, -50], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40], open: [0, 1] }],
+  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-41, 48, 95, 0], armL: [92, 20, 11, 0], blade: [18, -48, 36], handL: [0, 80, -56], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40], open: [0, 1] }],
+  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-34, 44, 89, 0], armL: [86, 18, 17, 0], blade: [16, -44, 36], handL: [0, 72, -46], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40], open: [0, 0.9] }],
   [0.88, { stretch: 1.02, root: [0, -0.06, 0.05], hips: [2, -18, 0], spine: [10, -24, 0], head: [-6, 22, 0], armR: [-12, 28, 56, 0], armL: [44, 14, 54, 0], blade: [-6, -26, 38], footL: [0.006, 0.05, 0.22, 6, 6], footR: [0.01, 0, -0.1, -6, 36], open: [0, 0.3], handL: [0, 20, -10] }],
   [1, {}],
 ];
+// seen from the front or from behind, the two hands would meet before the body: the chest turns less, and the open hand stays on its own side
+const CASTWIDE = changed(CAST, { 4: { hips: [8, -18, 0], spine: [22, -14, 0], head: [-15, 14, 0], armL: [98, 26, 6, 0] }, 5: { hips: [9, -19, 0], spine: [26, -16, 0], head: [-17, 15, 0], armL: [94, 28, 11, 0] }, 6: { hips: [8, -18, 0], spine: [23, -15, 0], head: [-15, 14, 0], armL: [88, 25, 17, 0] }, 7: { spine: [10, -16, 0], head: [-6, 14, 0] } });
 // ---------- the same blows with a long weapon ----------
 // Both hands hold it, one at each side of its lower half, and it never goes through the body: see hold, butt and left in turnaround.js.
 // beside: a place counted from the one of the guard, which depends on the direction: there it leaves the face free.
@@ -237,11 +243,11 @@ const MOTIONS = {
   idle: { duration: 1500, rate: 0.6, loop: true, pose: idle, wind: 0 },
   walk: { duration: 800, loop: true, pose: walk, wind: 9, way: way(WALK) },
   run: { duration: 540, rate: 1.1, loop: true, pose: run, wind: 38, way: way(RUN), effects: { steps: [[0, 'L'], [0.5, 'R']] } },
-  attack: { duration: 720, rate: 1.15, keys: ATTACK, by: { yaws: [180], keys: ATTACKBACK }, event: { time: 0.46, at: 'weapon' }, staff: { keys: STAFFATTACK }, effects: { trail: [0.37, 0.58] } },
-  thrust: { duration: 700, rate: 1.15, keys: THRUST, event: { time: 0.43, at: 'weapon', along: 1 }, staff: { keys: STAFFTHRUST }, effects: { pierce: 0.42, hit: { time: 0.43, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
-  cast: { duration: 900, keys: CAST, event: { time: 0.5, at: 'hand.L' }, staff: { keys: STAFFCAST, event: { time: 0.59, at: 'weapon', along: 1 } } },
+  attack: { duration: 720, rate: 1.15, keys: ATTACK, by: [{ yaws: [180], keys: ATTACKBACK }, { yaws: [0], keys: ATTACKFRONT }], event: { time: 0.46, at: 'weapon' }, staff: { keys: STAFFATTACK }, effects: { trail: [0.37, 0.58] } },
+  thrust: { duration: 700, rate: 1.15, keys: THRUST, by: { yaws: [180], keys: THRUSTBACK }, event: { time: 0.43, at: 'weapon', along: 1 }, staff: { keys: STAFFTHRUST }, effects: { pierce: 0.42, hit: { time: 0.43, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
+  cast: { duration: 900, keys: CAST, by: { yaws: [0, 180], keys: CASTWIDE }, event: { time: 0.5, at: 'hand.L' }, staff: { keys: STAFFCAST, event: { time: 0.59, at: 'weapon', along: 1 } } },
   // seen from the left front, a blade that crosses the body points to the camera: there the guard is upright
-  parry: { duration: 660, keys: guard([62, 8, 56, 0], 46), by: { yaws: [270, 315], keys: guard([62, 4, 60, 0], 10) }, event: { time: 0.33, at: 'weapon', along: 0.45 }, staff: { keys: STAFFGUARD }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
+  parry: { duration: 660, keys: guard([62, 8, 56, 0], 46), by: [{ yaws: [270, 315], keys: guard([62, 4, 60, 0], 10) }, { yaws: [45], keys: guard([62, 18, 56, 0], 20) /* not over the face */ }], event: { time: 0.33, at: 'weapon', along: 0.45 }, staff: { keys: STAFFGUARD }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
   block: { duration: 720, keys: BLOCK, event: { time: 0.4, at: 'shield' }, staff: { keys: STAFFBLOCK }, effects: { hit: { time: 0.4, on: 'shield', size: 0.55, sparks: 16, tilt: 90 } } },
   hurt: { duration: 560, keys: HURT, staff: { keys: STAFFHURT } },
   die: { duration: 1350, keys: DIE, staff: { keys: STAFFDIE }, rest: { blade: null, footL: null, footR: null, root: [0, 0, 0], hips: [0, 0, 0], spine: [5, -14, 0], head: [-2, 12, 0] }, effects: { fall: 0.755 } },
@@ -280,7 +286,7 @@ function swing(at, def) {
 }
 
 /**
- * Check and complete a movement: { duration, loop, pose: (t) => pose or keys: [[time, pose], ...], rest, rate, wind, effects, cape, hair, way, by: { yaws, keys } }.
+ * Check and complete a movement: { duration, loop, pose: (t) => pose or keys: [[time, pose], ...], rest, rate, wind, effects, cape, hair, way, by: { yaws, keys } or a list of them }: other keys for some directions.
  * Times go from 0 to 1. pose(t, yaw, has) also gets the direction and what the figure holds: has = { weapon, shield, staff }; staff: { keys, event } for a long weapon; its keys can be a function of the direction.
  */
 function motion(def, name) {
@@ -289,6 +295,7 @@ function motion(def, name) {
   if (!(def.duration > 0 && def.duration < Infinity)) fail('duration must be a number of milliseconds, more than 0');
   for (const e of [def.event, def.staff && def.staff.event]) if (e && !(e.time >= 0 && e.time <= 1 && ['weapon', 'shield', 'hand.L', 'hand.R'].includes(e.at))) fail('event needs time from 0 to 1 and at: weapon, shield, hand.L or hand.R');
   for (const e of [def.event, def.staff && def.staff.event]) if (e && e.along != null && !(e.along >= 0 && e.along <= 1.5)) fail('event: along must be from 0 (the hand) to 1 (the point of the weapon)');
+  const sides = [].concat(def.by || []); for (const e of sides) if (!e || !Array.isArray(e.yaws) || !Array.isArray(e.keys) || !e.keys.length) fail('by needs yaws: [degrees, ...] and keys: [[time, pose], ...]');
   const own = def.staff && def.staff.keys, known = new Map(), staffKeys = (yaw) => { if (typeof own !== 'function') return own; const k = same(yaw); if (!known.has(k)) known.set(k, own(k)); return known.get(k); };
   const check = (p, where) => {
     if (!p || typeof p !== 'object' || Array.isArray(p)) fail(where + ' needs a pose, like { armR: [40, 10, 60, 0] }');
@@ -301,8 +308,8 @@ function motion(def, name) {
     return p;
   };
   const ordered = (keys) => keys.every((k, i) => Array.isArray(k) && k[0] >= 0 && k[0] <= 1 && (!i || k[0] > keys[i - 1][0]));
-  if ((def.keys && !ordered(def.keys)) || (Array.isArray(staffKeys(0)) && !ordered(staffKeys(0)))) fail('the times of the keys must grow from 0 to 1');
-  for (const [what, keys] of [['key', def.keys], ['staff key', staffKeys(0)], ['by key', def.by && def.by.keys]]) for (const k of Array.isArray(keys) ? keys : []) check(k[1], what + ' ' + k[0]);
+  if ([def, ...sides].some((e) => e.keys && !ordered(e.keys)) || (Array.isArray(staffKeys(0)) && !ordered(staffKeys(0)))) fail('the times of the keys must grow from 0 to 1');
+  for (const [what, keys] of [['key', def.keys], ['staff key', staffKeys(0)], ...sides.map((e) => ['by key', e.keys])]) for (const k of Array.isArray(keys) ? keys : []) check(k[1], what + ' ' + k[0]);
   if (def.rest) check(def.rest, 'rest'); if (typeof def.pose === 'function') check(def.pose(0, 0, {}), 'pose');
   // a movement that turns the hand does not say where the weapon points
   const hand = def.keys && def.keys.some((k) => k[1].handR) && !def.keys.some((k) => k[1].blade), rest = Object.assign({}, STAND, hand ? { blade: null } : {}, def.rest);
@@ -315,7 +322,7 @@ function motion(def, name) {
   const raw = (t, yaw, has) => {
     const h = has || {}, base = h.staff && (rest.blade || own) ? Object.assign({}, rest, staffRest(yaw, h)) : rest;
     if (def.pose) return whole(def.pose(t, yaw, h), base);
-    return turn.poseAt(armed(h.staff && own ? staffKeys(yaw) : def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, h.shield && !h.staff), t, def.loop, base);
+    return turn.poseAt(armed(h.staff && own ? staffKeys(yaw) : (sides.find((e) => e.yaws.includes(same(yaw))) || def).keys, h.shield && !h.staff), t, def.loop, base);
   };
   let cape = def.cape, hair = def.hair;
   const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } p.grip = [has && has.weapon ? 1 : 0, has && has.staff && p.hold && p.left ? p.left[0] : 0, has && has.staff ? 1 : 0]; if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };

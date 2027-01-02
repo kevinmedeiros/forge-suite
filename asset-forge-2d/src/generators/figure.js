@@ -608,10 +608,10 @@ function create(spec) {
   }
   const table = Object.assign({}, motions.MOTIONS, spec.motions), moves = {}, move = (n) => moves[n] || (moves[n] = motions.motion(pick(table, n, 'animation'), n));
   // a movement of one's own can ask for what a wrist cannot do: the forge keeps the wrist whole, and says where
-  const held1 = Object.entries(items).filter((e) => e[1].kind === 'weapon' && !e[1].staff), moment = (def) => [...new Set([].concat(...[def.keys, def.by && def.by.keys].map((l) => (l || []).map((k) => k[0])), Array.from({ length: 61 }, (_, i) => i / 60)))].sort((a, b) => a - b);
+  const held1 = Object.entries(items).filter((e) => e[1].kind === 'weapon' && !e[1].staff), moment = (def) => [...new Set([].concat(...[def.keys, ...[].concat(def.by || []).map((e) => e.keys)].map((l) => (l || []).map((k) => k[0])), Array.from({ length: 61 }, (_, i) => i / 60)))].sort((a, b) => a - b);
   if (held1.length) for (const [n, def] of Object.entries(spec.motions || {})) {
     const m = move(n), times = moment(def); let worst = 0, when = 0;
-    for (const yaw of [0].concat((def.by && def.by.yaws) || [])) for (const t of times) { const a = T.missed(rig, m.at(t, yaw, { weapon: true })); if (a > worst + 0.5) { worst = a; when = t; } }
+    for (const yaw of [0].concat(...[].concat(def.by || []).map((e) => e.yaws))) for (const t of times) { const a = T.missed(rig, m.at(t, yaw, { weapon: true })); if (a > worst + 0.5) { worst = a; when = t; } }
     if (worst > 15) (notes.motions = notes.motions || []).push({ level: 'warning', code: 'wrist', motion: n, text: 'at ' + when.toFixed(2) + ' the blade points where no wrist can turn it, so it stays ' + Math.round(worst) + ' degrees away.', fix: 'Move the arm with "armR" so that the forearm follows the blade, or change "blade".' });
   }
   // on the way, a blade is carried and not dragged; in a blow of one's own it can come near the ground, but not into it
