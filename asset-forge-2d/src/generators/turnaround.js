@@ -378,7 +378,7 @@ function plate(s) {
 
 // ---------- skeleton ----------
 
-const BONES = ['hips', 'chest', 'head', 'upper.L', 'upper.R', 'fore.L', 'fore.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R', 'tool'];
+const BONES = ['hips', 'chest', 'head', 'upper.L', 'upper.R', 'fore.L', 'fore.R', 'hand.L', 'hand.R', 'thigh.L', 'thigh.R', 'shin.L', 'shin.R', 'foot.L', 'foot.R', 'tool', 'grip.L', 'grip.R']; // grip: the fingers, which follow the handle; the palm follows the hand
 const B = Object.fromEntries(BONES.map((b, i) => [b, i]));
 const REST = { y: 0, pitch: 0, turn: 0, root: [0, 0, 0], hips: [0, 0, 0], footL: null, footR: null, spine: [0, 0, 0], head: [0, 0, 0], armR: [0, 12, 0, 0], armL: [0, 12, 0, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], handR: [0, 0, 0], handL: [0, 0, 0], blade: null, hold: null, butt: 1, end: [0, 0, 0], plant: 0, left: [0, -0.7], elbow: [0, 0], tool: 0, girth: null, stretch: 1, track: 1 };
 
@@ -402,6 +402,41 @@ function between(a, b, w) {
   if (w <= 0) return a; if (w >= 1) return b;
   const m = a.map((v, i) => lerp(v, b[i], w)), y = unit([m[1], m[4], m[7]]), x = across([m[0], m[3], m[6]], y), z = cross(x, y);
   return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
+
+/** How far a wrist goes, in degrees: twist = the forearm turns, to each side; down, up = the hand leans to the little finger and to the thumb; slant = a handle can also lie this much across the palm; bend = to the palm or to its back. */
+const WRIST = { twist: 80, down: 36, up: 20, slant: 22, bend: 20 };
+/** The same number while it is small, and never more than the limit: it slows down softly before it. */
+const upTo = (v, most) => { const k = most * 0.75, l = Math.abs(v); return l <= k ? v : Math.sign(v) * (k + (most - k) * (1 - Math.exp((k - l) / (most - k)))); };
+/**
+ * The hand that holds a handle which points to d, on a forearm with the directions R (x: hinge of the elbow, -y: to the hand, z: to the thumb).
+ * The hand goes on in the line of the forearm: turning the forearm and leaning the hand is enough for every direction that a person can reach.
+ * Returns { hand, tool: directions of the hand and of the handle that it holds, whose z is the handle, twist, lean: of the hand, in degrees }.
+ */
+function grasp(R, d) {
+  const X = [R[0], R[3], R[6]], F = [-R[1], -R[4], -R[7]], Z = [R[2], R[5], R[8]], dx = dot(d, X), dz = dot(d, Z), side = Math.hypot(dx, dz), deg = 180 / Math.PI;
+  const want = Math.atan2(dx, dz) * deg, away = 1 - smooth(110, 180, Math.abs(want)); // behind the arm there is no good side: nothing jumps there
+  const twist = upTo(want, WRIST.twist) * away * smooth(0.02, 0.3, side), low = WRIST.down + WRIST.slant, lean = Math.asin(clamp(dot(d, F), -1, 1)) * deg, l = upTo(lean, lean > 0 ? low : WRIST.up);
+  const c = Math.cos(twist / deg), s = Math.sin(twist / deg), x = far3(X.map((v) => v * c), Z, -s), ahead = far3(Z.map((v) => v * c), X, s);
+  const leaning = (a) => { const z = far3(ahead.map((v) => v * Math.cos(a / deg)), F, Math.sin(a / deg)), y = cross(z, x); return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]; }, own = l > 0 ? (l * WRIST.down) / low : l;
+  return { hand: leaning(own), tool: leaning(l), twist, lean: own };
+}
+
+/** The hand around a handle that has its own place, as a long weapon: a part of the lean is of the wrist, and the other one is the handle that lies across the palm. f: direction of the forearm. */
+function around(f, d) {
+  const side = across(d, f), lean = Math.asin(clamp(dot(d, f), -1, 1)), most = lean > 0 ? WRIST.down : WRIST.up, own = (lean * most) / (most + WRIST.slant), z = far3(side.map((v) => v * Math.cos(own)), f, Math.sin(own)), x = cross(side, f), y = cross(z, x);
+  return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+}
+/** How hard a wrist works to hold a handle which points to d, on a forearm with the directions R: 0 = at rest. */
+function strain(R, d) {
+  const deg = 180 / Math.PI, dx = dot(d, [R[0], R[3], R[6]]), dz = dot(d, [R[2], R[5], R[8]]), lean = Math.asin(clamp(-dot(d, [R[1], R[4], R[7]]), -1, 1)) * deg, twist = Math.abs(Math.atan2(dx, dz)) * deg * smooth(0.02, 0.3, Math.hypot(dx, dz));
+  return (Math.max(0, twist - 45) / 14) ** 2 + (Math.max(0, lean - 45, -12 - lean) / 8) ** 2;
+}
+/** The elbow goes where the wrist rests: how much it turns around the line from the shoulder to the hand. Every place counts by how good it is, so it never jumps. */
+function ease(work) {
+  const all = Array.from({ length: 19 }, (_, i) => (i - 9) * 0.16), cost = all.map((a) => work(a) + (a / 0.9) ** 2), least = Math.min(...cost);
+  let n = 0, sum = 0; all.forEach((a, i) => { const w = Math.exp(least - cost[i]); n += w; sum += w * a; });
+  return sum / n;
 }
 
 /**
@@ -486,6 +521,7 @@ function posed(rig, pose) {
   const p = Object.assign({}, REST, pose), J = rig.joints, out = new Array(BONES.length), K = rig.stride || 1, track = p.track, thin = 1 / Math.sqrt(p.stretch);
   const put = (name, R, rest, at, restR) => { const M = restR ? mul(R, transpose(restR)) : R; out[B[name]] = { M, T: sub(at, apply(M, rest)), R, at }; return out[B[name]]; };
   const move = (b, q) => add(apply(b.M, q), b.T);
+  const turnedAt = (M, rest, at) => ({ M, R: M, T: sub(at, apply(M, rest)), at }); // turned around a point of the hand
   const root = rotX(p.pitch), pelvis = mul(root, mul(rotY(p.hips[1]), mul(rotX(p.hips[0]), rotZ(p.hips[2])))), hips = put('hips', pelvis, J.hips, add(J.hips, p.root.map((v) => v * K)));
   const spine = mul(root, mul(rotY(p.spine[1]), mul(rotX(p.spine[0]), rotZ(p.spine[2]))));
   const chest = put('chest', p.stretch === 1 ? spine : mul(spine, [thin, 0, 0, 0, p.stretch, 0, 0, 0, thin]), J.hips, hips.at);
@@ -505,38 +541,55 @@ function posed(rig, pose) {
     const L2 = mul(L1, rotX(leg[2])), shin = put('shin.' + S, L2, kn, move(thigh, kn), rest4);
     put('foot.' + S, mul(root, rotX(-leg[3])), an, move(shin, an));
   }
-  const staff = p.hold && p.blade ? staffOf(rig, p, root, move(chest, [0, J.shoulder[1], 0]), out) : null;
-  for (const S of ['L', 'R']) {
+  let staff = p.hold && p.blade ? staffOf(rig, p, root, move(chest, [0, J.shoulder[1], 0]), out) : null;
+  for (const S of ['R', 'L']) { // the right one first: where its hand is, there is the weapon
     const side = S === 'L' ? 1 : -1, arm = p['arm' + S], h = p['hand' + S], at = (q) => [q[0] * side, q[1], q[2]], sh = at(J.shoulder), el = at(J.elbow), wr = at(J.wrist);
     // the shoulder goes up with a raised arm
     const up = smooth(50, 170, Math.hypot(arm[0], arm[1]));
     const R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
-    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el));
-    const R2 = mul(R1, rotX(-arm[2])), holds = staff ? (S === 'R' ? 1 : p.left[0]) : 0;
+    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el)), own = (R) => { const H = mul(R, euler([h[0], side * h[1], side * h[2]])); return h[0] || h[1] ? mul(grasp(R, [H[2], H[5], H[8]]).hand, rotZ(side * h[2])) : H; }; // the wrist as the pose says it
+    const R2 = mul(R1, rotX(-arm[2])), holds = staff ? (S === 'R' ? 1 : clamp(p.left[0], 0, 1)) : 0;
     if (holds) {
       // the arm goes to the weapon: the hand closes around it, and goes on in the direction of the forearm as far as the weapon lets it
       const P = S === 'R' ? staff.P : second(staff, p.left[1], move(chest, sh), rig.arm), palm = at(rig.hand.map((v, i) => (i ? v : Math.abs(v)))), l1 = Math.hypot(...sub(el, sh)), l2 = Math.hypot(...sub(wr, el)), high = smooth(50, 170, (Math.acos(clamp(-unit(sub(P, move(chest, sh)))[1], -1, 1)) * 180) / Math.PI);
       let from = move(chest, add(sh, [-side * 0.012 * high, 0.03 * high, 0])); const go = sub(P, from), long = Math.hypot(...go), more = 0.14 * rig.arm * smooth(0.62, 1.15, long / rig.arm); from = far3(from, go, more / long); // the shoulder goes with the arm
-      const swing1 = ((p.elbow[S === 'R' ? 0 : 1] || 0) * Math.PI) / 180, axis = unit(go), pole0 = across(apply(root, [side * 0.55, -1, -0.3]), axis), side1 = cross(axis, pole0), pole = far3(pole0.map((v) => v * Math.cos(swing1)), side1, Math.sin(swing1) * side);
+      const swing1 = ((p.elbow[S === 'R' ? 0 : 1] || 0) * Math.PI) / 180, axis = unit(go), pole0 = across(apply(root, [side * 0.55, -1, -0.3]), axis), side1 = cross(axis, pole0), pole = (more) => far3(pole0.map((v) => v * Math.cos(swing1 + more)), side1, Math.sin(swing1 + more) * side);
       let wrist = P, r, H;
-      for (let i = 0; i < 4; i++) { r = reach(from, wrist, l1, l2, pole); const y = across(r.bone2.map((v) => -v), staff.d), x = cross(y, staff.d); H = [x[0], y[0], staff.d[0], x[1], y[1], staff.d[1], x[2], y[2], staff.d[2]]; wrist = sub(P, apply(H, sub(palm, wr))); }
+      const arms = (more, times) => { for (let i = 0; i < times; i++) { r = reach(from, wrist, l1, l2, pole(more)); H = around(unit(r.bone2), staff.d); wrist = sub(P, apply(H, sub(palm, wr))); } };
+      arms(0, 2);
+      const rested = ease((more) => { const e = reach(from, wrist, l1, l2, pole(more)); return strain(facing(e.bone2, e.X.map((v) => -v)), staff.d); });
+      arms(rested, 4); r = reach(from, wrist, l1, l2, pole(rested)); // the last word is of the place: the hand never leaves the weapon
       const X = r.X.map((v) => -v), I1 = between(R1, facing(r.bone1, X), holds), I2 = between(R2, facing(r.bone2, X), holds), free = move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0]));
-      const upper = put('upper.' + S, I1, sh, from.map((v, i) => lerp(free[i], v, holds)), rest1), fore = put('fore.' + S, I2, el, move(upper, el), rest2), hand = put('hand.' + S, holds < 1 ? between(mul(R2, euler([h[0], side * h[1], side * h[2]])), mul(H, rest2), holds) : mul(H, rest2), wr, move(fore, wr), rest2);
+      const upper = put('upper.' + S, I1, sh, from.map((v, i) => lerp(free[i], v, holds)), rest1), fore = put('fore.' + S, I2, el, move(upper, el), rest2), hand = put('hand.' + S, holds < 1 ? between(own(R2), mul(H, rest2), holds) : mul(H, rest2), wr, move(fore, wr), rest2);
+      const X1 = [0, 3, 6].map((i) => hand.M[i]), Y1 = cross(staff.d, X1), G = [X1[0], Y1[0], staff.d[0], X1[1], Y1[1], staff.d[1], X1[2], Y1[2], staff.d[2]]; // hand.M: no turn of its own in the sheet, so its x is the one of the hand
+      out[B['grip.' + S]] = turnedAt(holds < 1 ? between(hand.M, G, holds) : G, palm, move(hand, palm));
       if (S === 'R') { // the weapon slides in the hand, and shows its face to the one who looks
         const g = [-Math.abs(rig.hand[0]), rig.hand[1], rig.hand[2]], x = across(p.eye || apply(hand.M, [1, 0, 0]), staff.d), y = cross(staff.d, x), M = [x[0], y[0], staff.d[0], x[1], y[1], staff.d[1], x[2], y[2], staff.d[2]], P1 = far3(move(hand, g), staff.d, p.tool - Math.hypot(...sub(staff.P, staff.Q)));
         out[B.tool] = { M, T: sub(P1, apply(M, g)), R: M, at: P1 };
+        const off = sub(move(hand, palm), staff.P); staff = { P: add(staff.P, off), Q: add(staff.Q, off), d: staff.d };
       }
     } else {
     const upper = put('upper.' + S, R1, sh, move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), rest1), fore = put('fore.' + S, R2, el, move(upper, el), rest2);
     if (S === 'R' && p.blade) {
-      // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back. The hand turns on the hinge of the elbow.
-      const d = apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]), a = apply(R2, [1, 0, 0]), k = a[0] * d[0] + a[1] * d[1] + a[2] * d[2], f = sub(a, d.map((v) => v * k)), l = Math.hypot(...f) || 1, X = f.map((v) => v / l);
-      put('hand.' + S, mul(mul([X[0], d[1] * X[2] - d[2] * X[1], d[0], X[1], d[2] * X[0] - d[0] * X[2], d[1], X[2], d[0] * X[1] - d[1] * X[0], d[2]], rotZ(p.blade[2] || 0)), rest2), wr, move(fore, wr), rest2);
-    } else put('hand.' + S, mul(R2, euler([h[0], side * h[1], side * h[2]])), wr, move(fore, wr), rest2);
-    if (S === 'R') out[B.tool] = out[B['hand.R']];
+      // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back.
+      // The forearm turns and the wrist leans, as far as those of a person do: what they cannot do, the blade does not do.
+      const g = grasp(R2, apply(mul(root, mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1])), roll = p.blade[2] || 0;
+      const bent = rotZ(clamp(roll * 0.4, -WRIST.bend, WRIST.bend)); put('hand.' + S, mul(mul(g.hand, bent), rest2), wr, move(fore, wr), rest2);
+      const M = mul(g.tool, rotZ(roll)), at1 = at(rig.hand.map((v, i) => (i ? v : Math.abs(v)))); // the blade shows its flat side: it can lie a little turned in the hand
+      out[B.tool] = turnedAt(M, at1, move(out[B['hand.R']], at1)); out[B['grip.R']] = turnedAt(mul(g.tool, bent), at1, out[B.tool].at);
+    } else put('hand.' + S, own(R2), wr, move(fore, wr), rest2);
+    if (S === 'R' && !p.blade) out[B.tool] = out[B['hand.R']];
+    if (!(S === 'R' && p.blade)) out[B['grip.' + S]] = out[B['hand.' + S]];
     }
   }
   return out;
+}
+
+/** How far the weapon of a pose ends from where its blade says, in degrees: 0 = the wrist gets there. A long weapon has a place of its own, and the arms go to it. */
+function missed(rig, pose) {
+  const p = Object.assign({}, REST, pose); if (!p.blade || p.hold) return 0;
+  const M = posed(rig, p)[B.tool].R, d = apply(mul(rotX(p.pitch), mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]);
+  return (Math.acos(clamp(dot(d, [M[2], M[5], M[8]]), -1, 1)) * 180) / Math.PI;
 }
 
 /** How much each bone moves a point of the sheet: [[bone, weight], ...]. kind: torso, robe (a torso whose cloth does not follow the legs), head, arm.L, arm.R, leg.L, leg.R. */
@@ -976,5 +1029,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, solid, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, solid, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, WRIST, missed, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });

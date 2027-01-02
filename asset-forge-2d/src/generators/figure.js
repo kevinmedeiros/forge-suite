@@ -527,7 +527,7 @@ function create(spec) {
     gloves: (g, end) => LR.flatMap((S) => {
       const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), joint = T.B['hand.' + S], closed = (pose) => !!HANDLE[S] && !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > 0.5;
       arm.mesh.bone.forEach((b, i, all) => { if (b === joint) all[i] = T.B['fore.' + S]; }); // the cuff stays on the arm when the wrist bends: the hand has its own shape
-      const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, 'hand.' + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
+      const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, (name === 'palm' ? 'hand.' : 'grip.') + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
       return [arm, ...fist(0, (pose) => !closed(pose)), ...(HANDLE[S] ? fist(HANDLE[S], closed) : [])];
     }),
     legs: (g, end) => {
@@ -586,6 +586,12 @@ function create(spec) {
   /** What the figure holds: some movements are different with a weapon or a shield. */
   const hasOf = (d) => ({ weapon: !!d.weapon, shield: !!d.shield, staff: !!d.weapon && d.weapon.staff && d.weapon.below, girth: d.girth, wide: d.wide });
   const table = Object.assign({}, motions.MOTIONS, spec.motions), moves = {}, move = (n) => moves[n] || (moves[n] = motions.motion(pick(table, n, 'animation'), n));
+  // a movement of one's own can ask for what a wrist cannot do: the forge keeps the wrist whole, and says where
+  if (Object.values(items).some((e) => e.kind === 'weapon' && !e.staff)) for (const n of Object.keys(spec.motions || {})) {
+    const m = move(n); let worst = 0, when = 0;
+    for (let i = 0; i <= 40; i++) { const a = T.missed(rig, m.at(i / 40, 0, { weapon: true })); if (a > worst + 0.5) { worst = a; when = i / 40; } }
+    if (worst > 15) (notes.motions = notes.motions || []).push({ level: 'warning', code: 'wrist', motion: n, text: 'at ' + when.toFixed(2) + ' the blade points where no wrist can turn it, so it stays ' + Math.round(worst) + ' degrees away.', fix: 'Move the arm with "armR" so that the forearm follows the blade, or change "blade".' });
+  }
 
   /** One picture: { outfit, animation, time: 0 to 1, direction, view } */
   const still = (o) => {

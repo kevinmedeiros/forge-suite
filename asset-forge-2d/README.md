@@ -363,7 +363,7 @@ ctx.saveJSON('herois/heroi', r.manifest);
 
 Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop": true, "keys": [[0, {}], [0.5, { "armL": [150, 20, 20, 0] }]] } }. Ângulos em graus; os movimentos prontos estão em src/generators/motions.js. O que dá vida a um golpe:
 
-- **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só.
+- **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só. O pulso nunca vai além do que um pulso de verdade faz: se a lâmina pedir mais, ela para antes, e o comando avisa em que instante. Mova o braço (armR) para o antebraço acompanhar a lâmina.
 - **stretch**: o tronco encolhe antes do golpe (0.92), estica nele (1.08) e encolhe de novo quando acerta.
 - **root**, **footL** e **footR**: o quadril vai para trás e depois para a frente, e um pé dá o passo. As medidas são de uma perna normal; em um personagem de perna curta, o forge diminui o passo sozinho.
 - **Tempo**: prepare devagar, segure um instante lá atrás, solte o golpe em um ou dois quadros e segure onde ele acertou.

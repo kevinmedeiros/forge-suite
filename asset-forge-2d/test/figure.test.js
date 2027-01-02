@@ -371,8 +371,10 @@ test('the manifest says when and where a blow lands', () => {
 
 test('a weapon points where the pose says, and a helmet does not swing', () => {
   const c = figure.create({ height: 64, body: sheet({ height: 480 }), sets: { steel: sheet({ height: 480, colors: STEEL }) }, items: { sword: { kind: 'weapon', image: objects(), index: 0 }, pole: { kind: 'weapon', image: objects(), index: 0, length: 0.9 }, lance: { kind: 'weapon', image: objects(), index: 0, length: 0.9, staff: false } } });
-  const aim = (pose) => turn.apply(turn.posed(c.rig, motions.whole(pose))[turn.B['hand.R']].M, [0, 0, 1]);
-  for (const armR of [[0, 10, 20, 0], [140, 30, 80, 0], [-40, 20, 110, 0]]) for (const [blade, to] of [[[0, 0], [0, 0, 1]], [[90, 0, 30], [0, 1, 0]], [[180, 0], [0, 0, -1]], [[0, 90, 45], [1, 0, 0]]]) aim({ armR, blade }).forEach((v, e) => near(v, to[e], 1e-6, armR + ' ' + blade));
+  const aim = (pose) => turn.apply(turn.posed(c.rig, motions.whole(pose))[turn.B.tool].R, [0, 0, 1]);
+  // where a wrist gets to, exactly; where it does not, as near as it goes
+  for (const [armR, blade, to] of [[[0, 10, 20, 0], [0, 0], [0, 0, 1]], [[0, 10, 90, 0], [90, 0, 30], [0, 1, 0]], [[140, 30, 80, 0], [180, 0], [0, 0, -1]], [[120, 20, 60, 0], [0, 90, 45], [1, 0, 0]]]) aim({ armR, blade }).forEach((v, e) => near(v, to[e], 1e-4, armR + ' ' + blade));
+  assert.ok(turn.missed(c.rig, motions.whole({ armR: [0, 10, 20, 0], blade: [180, 0] })) > 90, 'an arm that hangs cannot point to the back');
   assert.notDeepEqual(aim({ handR: [60, 0, 0] }), aim({}), 'a hand that is turned by the pose stays so');
   const cast = (item) => c.render({ outfit: { items: [item] }, animations: ['cast'], directions: ['e'] }).manifest.animations.cast.event;
   assert.ok(cast('pole').points.e[0] > cast('sword').points.e[0] + 4 && cast('pole').frame > cast('sword').frame, 'the spell leaves from the head of the staff');
@@ -520,4 +522,26 @@ test('CLI: ask for a sheet, check it and make the character', () => {
     [['prompt', 'body', '--cloth', 'x'], 2, /Unknown option: --cloth/], [['prompt', 'items', '--items', 'a sword', '--robe'], 2, /--robe is for prompt character, body and equipment/], [['check-sheet'], 2, /at least one PNG/], [['check-sheet', 'body.png', '--kind', 'x'], 2, /--kind must be one of/],
   ]) { const r = cli(...args); assert.equal(r.status, status, args.join(' ') + ': ' + r.stderr); assert.match(r.stderr, message); assert.ok(!/\n\s+at .+:\d+:\d+/.test(r.stderr), r.stderr); }
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('no wrist turns or bends more than that of a person, in every movement and direction, and the blade still points where the movement says', () => {
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], deg = 180 / Math.PI, clip = (v) => Math.max(-1, Math.min(1, v));
+  const items = { sword: { kind: 'weapon', image: objects(), index: 0 } }, swing = (armR, blade) => ({ duration: 400, keys: [[0, {}], [0.5, { armR, blade }], [1, {}]] });
+  const c = forge.figure.create({ height: 48, body: sheet({ height: 400 }), items, motions: { back: swing([0, 20, 40, 0], [-170, 30, 0]), front: swing([40, 20, 40, 0], [30, 0, 0]) } });
+  // the handle and the forearm: how much the hand leans to the little finger, how much the forearm turns from the hinge of the elbow, and how far the hand bends to the palm
+  const wrist = (b, S) => {
+    const E = b[turn.B['fore.' + S]].R, H = b[turn.B['hand.' + S]].R, col = (M, i) => [M[i], M[i + 3], M[i + 6]], f = col(E, 1).map((v) => -v), tool = col(b[turn.B.tool].M, 2), own = H && dot(f, col(H, 1).map((v) => -v));
+    return { lean: Math.asin(clip(dot(tool, f))) * deg, twist: Math.abs(Math.atan2(dot(tool, col(E, 0)), dot(tool, col(E, 2)))) * deg, bend: Math.acos(clip(own)) * deg };
+  };
+  for (const name of Object.keys(motions.MOTIONS)) for (const has of [{ weapon: true }, { weapon: true, staff: true }]) for (let yaw = 0; yaw < 360; yaw += 45) for (let t = 0; t <= 1.0001; t += 0.05) {
+    const p = c.motion(name).at(Math.min(t, 1), yaw, has), b = turn.posed(c.rig, p), where = [name, has.staff ? 'staff' : 'sword', yaw, t.toFixed(2)].join(' ');
+    assert.ok(turn.missed(c.rig, p) < 15, where + ': the blade stays far from where it should point, ' + turn.missed(c.rig, p).toFixed(0));
+    for (const S of p.hold && p.left[0] > 0.95 ? ['R', 'L'] : ['R']) {
+      const w = wrist(b, S);
+      assert.ok(w.lean < 60 && w.lean > -32, where + ' ' + S + ': leans ' + w.lean.toFixed(0)); assert.ok(w.twist < 84, where + ' ' + S + ': turns ' + w.twist.toFixed(0)); assert.ok(w.bend < 46, where + ' ' + S + ': the hand leaves the line of the forearm, ' + w.bend.toFixed(0));
+    }
+  }
+  // what a movement of one's own cannot have is said, and the wrist stays whole
+  assert.deepEqual((c.notes.motions || []).map((n) => [n.code, n.motion]), [['wrist', 'back']]); assert.match(c.notes.motions[0].text, /^at 0\.\d+ the blade/);
+  assert.ok(wrist(turn.posed(c.rig, c.motion('back').at(0.5, 0, { weapon: true })), 'R').twist < 84);
 });

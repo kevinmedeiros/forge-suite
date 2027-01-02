@@ -102,7 +102,7 @@ function writer(job, write, say) {
     say(e.name + ': ' + (e.kind === 'layers' ? Object.keys(r.manifest.layers).length + ' pieces, ' : '') + size(r) + ', ' + Math.max(1, Math.round((pixels * 4) / 1048576)) + ' MB in the memory of the game when everything is loaded');
   };
 }
-const tell = (char, say) => { for (const [name, list] of Object.entries(char.notes)) for (const p of list) say((p.level === 'warning' ? 'WARNING: ' : '') + (p.item ? 'item "' + p.item : 'sheet "' + name) + '": ' + p.text + (p.fix ? ' ' + p.fix : '')); };
+const tell = (char, say) => { for (const [name, list] of Object.entries(char.notes)) for (const p of list) say((p.level === 'warning' ? 'WARNING: ' : '') + (p.item ? 'item "' + p.item : p.motion ? 'animation "' + p.motion : 'sheet "' + name) + '": ' + p.text + (p.fix ? ' ' + p.fix : '')); };
 
 /** Make everything the file asks for. write(name, Buffer or Canvas or object) saves one result; log(text) tells how it goes. */
 function build(file, write, log) {
