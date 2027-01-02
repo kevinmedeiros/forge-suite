@@ -259,11 +259,11 @@ test('layers put together are the figure rendered at once', () => {
     for (let y = 0; y < r.h; y++) for (let x = 0; x < r.w; x++) { const k = ((r.y + y) * im.width + r.x + x) * 4, v = im.data[k + 3] / 255, q = (y + r.top + S / 2) * S + x + r.left + S / 2; if (!v) continue; const old = out.get(q) || [0, 0, 0, 0], all = v + old[3] * (1 - v); out.set(q, [0, 1, 2].map((e) => (im.data[k + e] * v + old[e] * old[3] * (1 - v)) / all).concat(all)); }
   };
   for (const name of o.animations) {
-    let all = 0, other = 0, paint = 0, gap = 0;
+    let all = 0, other = 0, paint = 0, gap = 0; const held = name + '@weapon'; assert.ok(L.manifest.animations[held], 'a hand that holds something is closed around it');
     o.directions.forEach((dir, d) => {
-      for (let i = 0; i < L.manifest.animations[name].frames; i++) {
+      for (let i = 0; i < L.manifest.animations[held].frames; i++) {
         const a = new Map(), b = new Map();
-        for (const entry of L.manifest.order[dir]) { const l = L.manifest.layers[chosen[entry.replace('+', '')]], e = l && l.animations[name], q = e && (entry.endsWith('+') ? e.over : e); if (q && q.file) put(a, L.files, q, L.manifest.animations[name].frames, d, i); }
+        for (const entry of L.manifest.order[dir]) { const l = L.manifest.layers[chosen[entry.replace('+', '')]], e = l && l.animations[held], q = e && (entry.endsWith('+') ? e.over : e); if (q && q.file) put(a, L.files, q, L.manifest.animations[held].frames, d, i); }
         put(b, R.files, R.manifest.animations[name], R.manifest.animations[name].frames, d, i);
         for (const q of new Set([...a.keys(), ...b.keys()])) { const u = a.get(q) || [0, 0, 0, 0], v = b.get(q) || [0, 0, 0, 0]; all++; if (Math.abs(u[3] - v[3]) > 0.35) other++; else if (u[3] > 0.8 && [0, 1, 2].reduce((n, e) => n + Math.abs(u[e] - v[e]), 0) > 120) paint++; if (v[3] === 1 && u[3] < 0.85) gap++; }
       }
@@ -291,12 +291,12 @@ test('equipment that is made later fits, a staff has its own poses, and each pie
     for (const [d, i] of [[0, 0], [1, 1], [1, count - 1]]) assert.deepEqual(seen(figure.locate(a, count, d, 2, i), all.files), seen(figure.locate(g, count, d, 2, i), grid.files), id + ' ' + name);
   }
   // the trail and the blow belong to the weapon, the dust to everybody
-  const w = A.layers.item_sword.animations.attack, hand = A.animations.attack.event; assert.ok(w.effects && all.files[w.effects.file] && w.event.points.s); assert.equal(hand.frame, w.event.frame); assert.notDeepEqual(hand.points, w.event.points); assert.ok(all.files[A.animations.run.effects.file] && !A.animations.attack.effects && !A.layers.item_sword.animations['run@weapon'].effects);
+  const w = A.layers.item_sword.animations['attack@weapon'], hand = A.animations['attack@weapon'].event; assert.ok(w.effects && all.files[w.effects.file] && w.event.points.s); assert.equal(hand.frame, w.event.frame); assert.notDeepEqual(hand.points, w.event.points); assert.ok(all.files[A.animations.run.effects.file] && !A.animations['attack@weapon'].effects && !A.layers.item_sword.animations['run@weapon'].effects);
   for (const id of ['chest_steel', 'boots_steel', 'gloves_steel', 'item_sword']) { const im = all.files[A.layers[id].icon]; let x0 = 99, x1 = -1, y0 = 99, y1 = -1; for (const q of ink(im)) { const x = q % 32, y = (q - x) / 32; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } assert.equal(im.width, 32); assert.ok(x0 > 0 && y0 > 0 && x1 < 31 && y1 < 31 && Math.max(x1 - x0, y1 - y0) >= 24, id + ' ' + [x0, y0, x1, y1]); }
   assert.equal(A.layers.chest_body.icon, undefined);
-  // sword and staff in the same character: a movement comes again only when the hands really do something else
+  // sword and staff in the same character: a movement comes again when the hands hold something else
   const two = make({ items: { sword: { kind: 'weapon', image: objects(), index: 0 }, staff: { kind: 'weapon', image: objects(), index: 0, length: 0.95 } } }).layers(Object.assign({ sets: [], icons: 0 }, o)).manifest;
-  assert.deepEqual(Object.keys(two.animations), ['run', 'run@weapon', 'run@staff', 'attack', 'attack@staff']); assert.deepEqual(Object.keys(two.layers.item_sword.animations), ['run@weapon', 'attack']); assert.deepEqual(Object.keys(two.layers.item_staff.animations), ['run@staff', 'attack@staff']);
+  assert.deepEqual(Object.keys(two.animations), ['run', 'run@weapon', 'run@staff', 'attack', 'attack@weapon', 'attack@staff']); assert.deepEqual(Object.keys(two.layers.item_sword.animations), ['run@weapon', 'attack@weapon']); assert.deepEqual(Object.keys(two.layers.item_staff.animations), ['run@staff', 'attack@staff']);
   assert.equal(two.layers.item_staff.stance, 'staff'); assert.deepEqual(Object.keys(two.layers.chest_body.animations), Object.keys(two.animations)); assert.ok(two.layers.item_staff.animations['attack@staff'].event);
   assert.throws(() => first.icon({ hat: 'steel' }), /Unknown slot: hat/); assert.throws(() => first.icon({ items: ['bow'] }), /Unknown item: bow/); assert.throws(() => first.layers({ body: false, sets: [], items: [] }), /nothing to make/);
 });
@@ -419,6 +419,37 @@ test('a staff is held like a person holds it, and never goes through the body or
       }
     }
   }
+});
+
+test('a hand closes its four fingers and the thumb around what it holds, and is a fist when it holds nothing', () => {
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2], unit = (v) => v.map((w) => w / Math.hypot(...v)), cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const items = { sword: { kind: 'weapon', image: objects(), index: 0 }, pole: { kind: 'weapon', image: objects(), index: 0, length: 0.95 } };
+  for (const [look, body] of [['painted', {}], ['painted', { robe: 0.07 }], ['painted', { head: 2 }], ['pixel', {}]]) {
+    const c = figure.create({ height: 128, look, body: sheet({ height: 480, ...body }), items }); assert.equal(c.notes.items, undefined);
+    for (const item of [null, 'sword', 'pole']) {
+      const worn = c.dress({ items: item ? [item] : [] }), W = worn.weapon, has = { weapon: !!W, staff: !!W && W.staff && W.below, wide: worn.wide, girth: worn.girth };
+      for (const a of ['idle', 'walk', 'attack', 'thrust', 'cast', 'die']) for (const yaw of [0, 90]) for (let i = 0; i < 6; i++) {
+        const m = c.motion(a), t = i / (m.loop ? 6 : 5), p = m.at(t, yaw, has), bones = turn.posed(c.rig, p), at = (b, q) => { const e = bones[turn.B[b]]; return turn.add(turn.apply(e.M, q), e.T); };
+        for (const S of ['R', 'L']) {
+          const where = [look, item, a, yaw, t.toFixed(2), S].join(' '), part = worn.slots.gloves.filter((e) => e.bone === 'hand.' + S && e.when(p)), holds = !!W && (S === 'R' || (W.staff && p.left[0] > 0.5));
+          assert.deepEqual(part.map((e) => e.name), part.length === 5 && look === 'pixel' ? ['palm', 'finger0', 'finger1', 'finger2', 'thumb'] : ['palm', 'finger0', 'finger1', 'finger2', 'finger3', 'thumb'], where);
+          assert.ok(part.every((e) => e.holds === holds), where + ': ' + (holds ? 'it is closed around the weapon' : 'it is a fist'));
+          if (!holds || (S === 'L' && p.left[0] < 1)) continue;
+          // around the axis of the weapon: no finger goes into the handle, and together they go around it
+          const heel = at('tool', W.heel), d = unit(turn.sub(at('tool', W.tip), heel)), x = unit(cross(d, Math.abs(d[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0])), y = cross(d, x);
+          for (const e of part.filter((v) => v.name !== 'palm')) {
+            const q = turn.bend(e.mesh, bones), seen = new Set(); let least = 9, most = 0;
+            for (let k = 0; k < q.length; k += 3) { const v = turn.sub([q[k], q[k + 1], q[k + 2]], heel), px = dot(v, x), py = dot(v, y), r = Math.hypot(px, py); least = Math.min(least, r); most = Math.max(most, r); seen.add(Math.floor(((Math.atan2(py, px) + Math.PI) / (2 * Math.PI)) * 23.99)); }
+            assert.ok(least > W.handle * 0.8, where + ' ' + e.name + ': it goes into the handle, ' + least.toFixed(4)); assert.ok(most < W.handle + 0.06, where + ' ' + e.name + ': it is away from the handle');
+            if (e.name !== 'thumb') assert.ok(seen.size >= 15, where + ' ' + e.name + ': it goes around ' + seen.size * 15 + ' degrees');
+          }
+        }
+      }
+    }
+  }
+  // a place where a hand cannot hold is a warning before the pictures are made
+  const wrong = figure.create({ height: 48, body: sheet({ height: 480 }), items: { a: { kind: 'weapon', image: objects(), index: 0, grip: 1.1 }, b: { kind: 'weapon', image: objects(), index: 2, length: 1.2, grip: 0.5 } } }).notes.items;
+  assert.deepEqual(wrong.map((n) => [n.item, n.level, n.code]), [['a', 'warning', 'grip'], ['b', 'warning', 'grip']]); assert.match(wrong[0].text, /nothing to hold/); assert.match(wrong[1].text, /so thick/);
 });
 
 test('a movement of the game is data too, and mistakes in it are explained', () => {

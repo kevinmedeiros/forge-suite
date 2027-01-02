@@ -293,7 +293,7 @@ function motion(def, name) {
     return turn.poseAt(h.staff && own ? staffKeys(yaw) : def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, t, def.loop, base);
   };
   let cape = def.cape, hair = def.hair;
-  const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };
+  const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } p.grip = [has && has.weapon ? 1 : 0, has && has.staff && p.hold && p.left ? p.left[0] : 0]; if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };
   /** Number of frames and their times for a wanted speed. */
   const frames = (fps) => { const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))); return { count: n, ms: Math.round(def.duration / n), times: Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1))) }; };
   if (def.staff && !(Array.isArray(staffKeys(0)) && staffKeys(0).length)) fail('staff needs keys: [[time, pose], ...]');

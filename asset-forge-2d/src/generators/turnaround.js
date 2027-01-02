@@ -325,6 +325,20 @@ function tube(s) {
   return s.detail ? coarsen(mesh, FR, FC) : mesh;
 }
 
+/**
+ * Closed surface made without a picture: point(t, a) -> [x, y, z] and paint(t, a) -> [r, g, b], with t from 0 to 1 along it and a (radians) around it.
+ * s: { rows, columns, detail, point, paint }. Its outside is always the side that is lit, in whatever direction a goes.
+ */
+function solid(s) {
+  const [FR, FC] = s.detail || [1, 1], N = s.columns * FC, rows = s.rows * FR, count = (rows + 1) * N, make = (way) => { const pos = new Float32Array(count * 3); for (let r = 0; r <= rows; r++) for (let j = 0; j < N; j++) pos.set(s.point(r / rows, (way * j * 2 * Math.PI) / N), (r * N + j) * 3); return pos; };
+  let way = 1, pos = make(1), volume = 0;
+  for (let r = 0; r < rows; r++) for (let j = 0; j < N; j++) for (const [a, b, c] of [[r * N + j, r * N + ((j + 1) % N), (r + 1) * N + j], [r * N + ((j + 1) % N), (r + 1) * N + ((j + 1) % N), (r + 1) * N + j]]) { const p = [a, b, c].map((i) => [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]), x = cross(p[1], p[2]); volume += p[0][0] * x[0] + p[0][1] * x[1] + p[0][2] * x[2]; }
+  if (volume > 0) { way = -1; pos = make(-1); }
+  const color = new Float32Array(count * 4); for (let r = 0; r <= rows; r++) for (let j = 0; j < N; j++) color.set([...s.paint(r / rows, (way * j * 2 * Math.PI) / N), 1], (r * N + j) * 4);
+  const mesh = { rows, columns: N, closed: true, pos, paint: [color, color, color] };
+  return s.detail ? coarsen(mesh, FR, FC) : mesh;
+}
+
 /** A surface with fewer points than its paint: the points say where it is, and a fine picture on it keeps what was drawn. */
 function coarsen(mesh, FR, FC) {
   const N = mesh.columns, C = mesh.closed ? N / FC : (N - 1) / FC + 1, R = mesh.rows / FR, pos = new Float32Array((R + 1) * C * 3), made = new Map();
@@ -703,17 +717,18 @@ const steps = (nx, ny, nz, lit) => (light(nx, ny, nz, lit) < 0.875 ? 0.74 : 1);
 /** The direction of a figure that turns to the side of the picture (pose.turn). */
 const turned = (yaw, pose) => (pose.turn ? yaw + (((((((yaw % 360) + 360) % 360 < 180 ? 90 : 270) - yaw + 540) % 360) - 180) * pose.turn) : yaw);
 
+const NONE = new Float32Array(0);
 /**
  * Where a figure is in the frame: the bones, the points of the parts, and the camera with the feet on the ground.
  * point(bone, q) says in which pixel (and at which depth) a point of the sheet appears: hands, tip of a blade, feet. seen(p): the same for a point of the pose.
  * o.bent: a Map that remembers the bent parts of this pose, for pictures that share them. o.low: height of the lowest point, when it is known.
- * o.bones: only the bones are wanted.
+ * o.bones: only the bones are wanted. A part with when(pose) is only there in some poses: a hand that is open or closed.
  */
 function place(parts, o) {
   const { rig, size, pose } = o, bones = posed(rig, pose), planted = !!(pose.footL || pose.footR), memo = o.bent;
   const yaw = turned(o.yaw, pose);
   let low = Infinity;
-  const M = camera(yaw, o.pitch), c = Math.cos((o.pitch * Math.PI) / 180), shape = (p) => (p.pts ? p.pts(bones, pose, M) : bend(p.mesh, bones));
+  const M = camera(yaw, o.pitch), c = Math.cos((o.pitch * Math.PI) / 180), shape = (p) => (p.when && !p.when(pose) ? NONE : p.pts ? p.pts(bones, pose, M) : bend(p.mesh, bones));
   const pts = o.bones && (planted || o.low != null) ? [] : parts.map((p) => { if (!memo) return shape(p); let v = memo.get(p); if (!v) memo.set(p, (v = shape(p))); return v; });
   if (o.low == null && !planted) parts.forEach((p, i) => { if (!p.hangs) for (let k = 1; k < pts[i].length; k += 3) if (pts[i][k] < low) low = pts[i][k]; });
   if (o.low != null) low = o.low; else if (planted) low = 0;
@@ -758,7 +773,7 @@ function frame(parts, o) {
   buf.used = all; buf.turn = (buf.turn || 0) + 1;
   const near = soft ? { M: view.M, scale: view.scale * ss, x: view.x * ss, y: view.y * ss } : view;
   const stamps = parts.map((p) => (p.stamp ? p.stamp(bones, near, yaw, pose, soft ? ss : 1) : null)), draw = (p, i) => {
-    if (stamps[i]) return;
+    if (stamps[i] || !pts[i].length) return;
     // the part may be turned from the rest of the figure: the paint follows what the camera sees of it
     const R = bones[B[p.bone || 'hips']].M, own = (Math.atan2(R[2], R[8]) * 180) / Math.PI;
     raster(buf, p.mesh, pts[i], Object.assign({ paint: Math.abs(pose.pitch || 0) > 25 ? 2 : paintFor(p.mesh, yaw + own), crisp: !!P }, view), i, typeof p.bias === 'function' ? p.bias(yaw + own) : p.bias || 0, P ? steps : light);
@@ -961,5 +976,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, solid, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });

@@ -65,7 +65,7 @@ test('equipment is changed in the middle of a movement with the Phaser reader', 
   s.advance(first.animations.walk.ms * 1.5); assert.deepEqual(s.equip('sword'), []); assert.equal(s.frame, 1, 'the walk goes on'); assert.ok(has('hero/item_sword_walk_weapon') && has('hero/chest_body_walk_weapon.png'), 'the arm with a weapon swings less');
   // the blow lands where the blade of this weapon is, and the movements of a staff are others
   const hit = (d) => { const log = []; s.once('hit', (x, y) => log.push([x, y])); s.play('attack', d); for (let i = 0; i < 200; i++) s.advance(20); s.play('walk'); s.calls.hit = []; return log[0]; };
-  assert.deepEqual(hit('s'), first.layers.item_sword.animations.attack.event.points.s); assert.deepEqual(s.equip('item_staff'), ['item_sword']); assert.deepEqual(hit('n'), first.layers.item_staff.animations['attack@staff'].event.points.n);
+  assert.deepEqual(hit('s'), first.layers.item_sword.animations['attack@weapon'].event.points.s); assert.deepEqual(s.equip('item_staff'), ['item_sword']); assert.deepEqual(hit('n'), first.layers.item_staff.animations['attack@staff'].event.points.n);
   s.play('walk', 's'); assert.ok(has('hero/chest_body_walk_staff.png') && has('hero/item_staff_walk_staff')); assert.equal(s.unequip('weapon'), 'item_staff'); assert.equal(s.unequip('weapon'), null); assert.ok(has('hero/chest_body_walk.png') && !has('staff'));
   // pieces of another file: they are loaded when they are put on, and the old ones stay until then
   assert.throws(() => s.equip('steel'), /hero has no piece "steel"/); s.addPieces('drop'); assert.equal(s.icon('chest_steel'), 'drop/chest_steel_icon.png');

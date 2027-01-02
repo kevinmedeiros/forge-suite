@@ -3,9 +3,9 @@
 // program; a sheet that cannot work is refused with the sentence to ask for. Output: sprite sheets of every movement and
 // direction, effects that follow the blade and the feet, exchangeable layers, and a manifest for the game.
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./turnaround'), require('./sheetread'), require('./motions'), require('./effects'), require('./figureprompts'));
-  else { root.AF2D = root.AF2D || {}; root.AF2D.figure = factory(root.AF2D.turnaround, root.AF2D.sheetread, root.AF2D.motions, root.AF2D.effects, root.AF2D.figureprompts); }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (T, reader, motions, fx, prompts) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./turnaround'), require('./sheetread'), require('./motions'), require('./effects'), require('./figureprompts'), require('./hand'));
+  else { root.AF2D = root.AF2D || {}; root.AF2D.figure = factory(root.AF2D.turnaround, root.AF2D.sheetread, root.AF2D.motions, root.AF2D.effects, root.AF2D.figureprompts, root.AF2D.hand); }
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (T, reader, motions, fx, prompts, hands) {
 'use strict';
 const { clamp, lerp, smooth, along, Canvas } = T;
 const SLOTS = ['head', 'chest', 'gloves', 'legs', 'boots'], ITEM_KINDS = ['weapon', 'shield', 'hip', 'cape', 'hair'];
@@ -117,7 +117,7 @@ function skeletonOf(g) {
       hip: [Math.max(0.03, legX(knee) * 0.74), hip, 0], knee: [legX(knee), knee, legZ(knee)], ankle: [legX(ankle + 0.03), ankle, legZ(ankle + 0.02)] },
     foot: (() => { const e = T.runs(g.full, Math.round(r.base - r.U * 0.008), r.V.left.x0, r.V.left.x1), b = e[e.length - 1] || [r.axis.left - r.U * 0.1, r.axis.left + r.U * 0.05], toe = x(r.axis.left - b[0]), heel = x(r.axis.left - b[1]); return { heel: heel * 0.8, ball: lerp(heel, toe, 0.7) }; })(),
     arm: Math.hypot(x(r.centre(r.elbow)) - x(r.centre(r.top)) + 0.002, g.ty(r.elbow) - g.ty(r.top)) + Math.hypot(x(r.centre(r.wrist)) - x(r.centre(r.elbow)), g.ty(r.wrist) - g.ty(r.elbow)) + 0.040 * r.u, // from the shoulder to the palm
-    hand: [x(r.centre(r.wrist)), g.ty(r.wrist) - 0.040 * r.u, z(lerp(r.wrist, r.hand, 0.6))],
+    hand: [x(r.centre(r.wrist + 0.040 * r.u * H)), g.ty(r.wrist) - 0.040 * r.u, z(lerp(r.wrist, r.hand, 0.6))],
   };
 }
 
@@ -213,7 +213,9 @@ function weaponOf(spec, name, rig, inks) {
   for (let t = 0.5; t < 0.95; t += 0.004) { const q = T.runs(o.full, Math.round(lerp(b[1], b[3], t)), b[0], b[2]), w = q.length ? q[q.length - 1][1] - q[0][0] : 0; if (w > wide) { wide = w; guard = t; } }
   const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - (staff ? 1 : guard)) * length];
   const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || (staff ? 1.5 : 1)), (a, t, d) => [at[0] + d, at[1] + a * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'tool'), group: GROUP.weapon, bone: 'tool', hangs: true }));
-  return { kind: 'weapon', object: o, build, tip, heel, length, staff, below: (1 - grip) * length };
+  // how thick the handle is where the hand is, to close the fingers around it
+  let handle = 0, rows = 0, full = 0; for (let t = grip - 0.02 / length; t <= grip + 0.02 / length; t += 0.008 / length) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; rows++; if (q.length) { full++; handle = Math.max(handle, ((q[q.length - 1][1] - q[0][0]) / 2) * s * 1.08); } }
+  return { kind: 'weapon', object: o, build, tip, heel, length, staff, grips: full / rows, handle: Math.max(handle, 0.011 * (spec.thick || (staff ? 1.5 : 1))), below: (1 - grip) * length };
 }
 
 /**
@@ -473,7 +475,44 @@ function create(spec) {
     if (leg && g.robe) o.paintY = (y) => Math.max(y, g.shown);
     return { mesh: T.attach(rig, T.tube(o), g.robe && kind === 'torso' ? 'robe' : kind), group: GROUP[kind], bone: BONE[kind] };
   };
+  // what a hand can close around: the right one any weapon, the left one a staff
+  const HANDLE = { R: Math.max(0, ...Object.values(items).map((e) => e.handle || 0)), L: Math.max(0, ...Object.values(items).map((e) => (e.staff && e.handle) || 0)) };
+  /** The colours of the drawn hand: its back, its fingers and their ends, which a glove can leave bare. Each one: [line, shadow, middle, light]. */
+  const inksOf = (g) => {
+    small(g); const d = g.full.data, W = g.full.width, flesh = (c) => { const t = tone(c[0], c[1], c[2]); return Math.hypot(t[0] - st[0], t[1] - st[1]) < 0.085; };
+    const band = (a, b) => { const all = []; for (const S of ['L', 'R']) for (const arm of [g.front.arm(S, 0), g.back.arm(S, 0), g.armSide(S)]) for (let y = Math.round(lerp(g.r.wrist, g.r.hand, a)); y <= lerp(g.r.wrist, g.r.hand, b); y++) { const e = arm(y); for (let x = Math.ceil(lerp(e[0], e[1], 0.12)); x <= lerp(e[0], e[1], 0.88); x++) { const i = (y * W + x) * 4; if (d[i + 3] >= 128) all.push([d[i], d[i + 1], d[i + 2], d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11]); } } return all; };
+    const sum = (c) => c[0] + c[1] + c[2], inks = (l) => {
+      if (!l.length) return [[40, 30, 30], [120, 90, 80], [170, 130, 110], [200, 160, 140]];
+      // the hue that most of it has: a strap or a gold edge is not the colour of the hand
+      const hue = (c) => tone(c[0], c[1], c[2]), h0 = median(l.map((c) => hue(c)[0])), h1 = median(l.map((c) => hue(c)[1])), off = (c) => Math.hypot(hue(c)[0] - h0, hue(c)[1] - h1), most1 = median(l.map(off)) * 1.25; l = l.filter((c) => off(c) <= most1);
+      l.sort((p, q) => p[3] - q[3]); const mean = (from, to) => { const part = l.slice(Math.floor(l.length * from), Math.max(Math.floor(l.length * from) + 1, Math.ceil(l.length * to))); return [0, 1, 2].map((e) => part.reduce((s, c) => s + c[e], 0) / part.length); }, middle = mean(0.45, 0.72), low = mean(0.16, 0.34), deep = LOOK.flat ? 0.8 : 0.86, k = Math.min(1, (deep * sum(middle)) / sum(low)), shadow = low.map((v) => v * k), list = [shadow.map((v) => v * 0.45), shadow, middle, mean(0.82, 0.96)];
+      return LOOK.flat ? list.map((c) => g.tones.colors[g.tones.of(...c)]) : list;
+    };
+    // leather has the hue of skin, but it is darker: where a part of the hand is bare, there are two heaps of tones with a gap between them
+    const halves = (all) => {
+      if (all.length < 9) return [all, all]; const l = all.map((c) => c[3]).sort((p, q) => p - q), total = l.reduce((p, q) => p + q, 0); let low = 0, best = 0, cut = 0;
+      l.forEach((v, i) => { low += v; const n = i + 1, m = l.length - n; if (!m) return; const far = n * m * (low / n - (total - low) / m) ** 2; if (far > best) { best = far; cut = v; } });
+      const dark = all.filter((c) => c[3] <= cut), light1 = all.filter((c) => c[3] > cut), mean = (q) => q.reduce((p, c) => p + c[3], 0) / q.length, two = light1.length && dark.length > all.length * 0.35 && light1.length > all.length * 0.12 && light1.filter(flesh).length > light1.length * 0.7 && mean(light1) > mean(dark) * 1.7;
+      return two ? [dark, light1] : [all, all];
+    };
+    const back = halves(band(0.15, 0.5)), ends = halves(band(0.55, 0.92));
+    return { palm: inks(back[0].length >= back[1].length ? back[0] : back[1]), finger: inks(ends[0]), tip: inks(ends[1]) };
+  };
+  /** Sizes of the hand of a sheet: see shape() in hand.js */
+  const handOf = (g, S, radius) => {
+    const k = S === 'L' ? 1 : -1, r = g.r, J = rig.joints.wrist, size = (arm, y) => { const e = arm(y); return (e[1] - e[0]) / g.H; }, at = (t) => lerp(r.wrist, r.hand, t), most = [0.35, 0.45, 0.55, 0.65].map((t) => size(g.armSide(S), at(t))).sort((a, b) => a - b), fat = bare(g) ? 1 : 1.03;
+    const o = { side: k, wrist: [J[0] * k, J[1], J[2]], at: [Math.abs(rig.hand[0]) * k, rig.hand[1], rig.hand[2]], radius, wide: most[2] * fat * 0.9, deep: size(g.front.arm(S, 0), at(0.12)) * fat, broad: size(g.armSide(S), at(0.12)) * fat };
+    if (!radius) { const more = clamp(rig.hand[1] - base.ty(base.r.hand) - hands.shape(o).out, 0, 0.014 * u); o.at[0] += (more * (o.at[0] - o.wrist[0])) / (J[1] - rig.hand[1]); o.at[1] -= more; } // an empty fist ends where the drawn hand ends
+    return o;
+  };
+  const fistOf = (g, S, radius) => hands.fist(Object.assign(handOf(g, S, radius), { inks: once('inks:' + g.name, () => inksOf(g)), flat: LOOK.flat, pixels: HEIGHT, fine: Math.max(2, Math.ceil(HEIGHT / 100)) }));
   const LR = ['L', 'R'], bare = (g) => g === base, built = new Map(), once = (key, fn) => { let v = built.get(key); if (!v) built.set(key, (v = fn())); return v; };
+  // can the hand close around each weapon? It is better to know it before the pictures are made
+  for (const [name, e] of Object.entries(items)) {
+    if (e.kind !== 'weapon') continue; const say = (text) => (notes.items = notes.items || []).push({ level: 'warning', code: 'grip', item: name, text, fix: 'Say where the hand holds it with "grip" (0 = point, 1 = other end).' });
+    if (e.grips < 0.9) say('There is nothing to hold in a part of the place where the hand closes.');
+    else if (e.handle > hands.shape(handOf(base, 'R', 1)).w * 1.9) say('The handle is so thick that the fingers do not close around it.');
+  }
   // the glove and the boot of each set begin at another height: sleeves and trousers end there, and the body shows where there is a gap
   const wrist = base.ty(base.r.wrist) + 0.055 * u, low = 0.095 * u;
   const parts = {
@@ -485,7 +524,11 @@ function create(spec) {
       if (!bare(g) && end < g.cut.gloves - 0.004) for (const S of LR) out.push(make(base, 'arm.' + S, { from: end - 0.006, to: g.cut.gloves }));
       return out;
     },
-    gloves: (g, end) => LR.map((S) => make(g, 'arm.' + S, { fromY: g.r.hand + 1, to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 })),
+    gloves: (g, end) => LR.flatMap((S) => {
+      const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), closed = (pose) => !!HANDLE[S] && !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > 0.5;
+      const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, 'hand.' + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
+      return [arm, ...fist(0, (pose) => !closed(pose)), ...(HANDLE[S] ? fist(HANDLE[S], closed) : [])];
+    }),
     legs: (g, end) => {
       if (g.robe && !base.robe) g = base; // the drawing does not show these legs: the body has them
       const stop = bare(g) ? end : Math.max(g.cut.boots, end), line = g.py(g.cut.boots + 0.006), out = LR.map((S) => make(g, 'leg.' + S, { from: Math.min(stop, end) - 0.025, to: rig.joints.hip[1], clampY: bare(g) ? null : [g.py(g.hem - 0.013), 1e6], grow: -0.02, paintY: bare(g) ? null : (y) => Math.min(y, line) }));
@@ -546,7 +589,7 @@ function create(spec) {
   /** One picture: { outfit, animation, time: 0 to 1, direction, view } */
   const still = (o) => {
     const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), d = dress(s.outfit), a = move(s.animation), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'), pitch = camera(s.view), style = look(s);
-    const pose = s.pose ? motions.whole(s.pose) : a.at(s.time, yaw, hasOf(d));
+    const pose = s.pose ? Object.assign({ grip: [d.weapon ? 1 : 0, 0] }, motions.whole(s.pose)) : a.at(s.time, yaw, hasOf(d));
     const pal = paletteOf(d, pitch, style);
     return canvasOf(done(shoot(d, pose, yaw, pitch), style, pal));
   };

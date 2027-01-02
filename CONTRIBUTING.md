@@ -14,7 +14,7 @@ Asset Forge 2D has no npm dependencies; Node.js 18+ is enough.
 python -m pytest -q tests                     # 12 tests (repository scripts)
 (cd music-forge && python -m pytest -q)       # 87 tests
 (cd asset-forge-3d && python -m pytest -q)    # 36 tests
-(cd asset-forge-2d && npm test)               # 85 tests
+(cd asset-forge-2d && npm test)               # 86 tests
 ```
 
 The same suites run in GitHub Actions on Linux, Windows and macOS, on every push to `main` and on every pull request. The Linux job uses the oldest supported Python and Node.js. The workflow installs everything with the same steps as the README, so change both together. Music Forge tests that render `real:*` instruments need FluidSynth and a SoundFont. The suite is validated against MuseScore_General.sf2; some assertions (for example stereo panning) depend on how a SoundFont's samples are recorded, so use the one from `setup-soundfont --force` rather than another GM bank when checking results.
