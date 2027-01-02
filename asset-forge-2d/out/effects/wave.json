@@ -1,0 +1,12 @@
+{
+  "name": "wave",
+  "file": "wave.png",
+  "smooth": true,
+  "cell": [144, 144],
+  "anchor": [72, 72],
+  "columns": 9,
+  "lines": 1,
+  "frames": 9,
+  "ms": 45,
+  "loop": false
+}

@@ -8,7 +8,7 @@ As 3 skills estão em `.agents/skills/` (e também em `.codex/skills/`) e são c
 
 - `music-forge`: trilhas e loops de música para jogos com **instrumentos reais** (`real:*`, SoundFont via FluidSynth). JSON em `music-forge/songs/`.
 - `asset-forge-3d`: assets 3D procedurais em Python (`.glb`, textura procedural, AO de contato, folha de 4 vistas).
-- `asset-forge-2d`: sprites, UI, ícones, partículas e texturas tileable em JavaScript (PNG).
+- `asset-forge-2d`: sprites, UI, ícones, partículas, texturas tileable, efeitos animados e personagens com equipamento, feitos por código ou animados a partir de um desenho, em JavaScript (PNG).
 
 Guias extras do 3D: `.claude/skills/asset-forge-3d/skills/*.md`.
 

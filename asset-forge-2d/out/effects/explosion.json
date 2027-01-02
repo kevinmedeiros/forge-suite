@@ -1,0 +1,12 @@
+{
+  "name": "explosion",
+  "file": "explosion.png",
+  "smooth": true,
+  "cell": [144, 144],
+  "anchor": [72, 72],
+  "columns": 14,
+  "lines": 1,
+  "frames": 14,
+  "ms": 50,
+  "loop": false
+}
