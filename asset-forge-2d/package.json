@@ -1,6 +1,6 @@
 {
   "name": "asset-forge-2d",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Procedural sprites, UI, icons, particles and tileable textures drawn by code and exported as PNG. Zero dependencies.",
   "license": "MIT",
   "main": "src/index.js",

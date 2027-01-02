@@ -2,22 +2,38 @@
 
 The three frameworks are released together, with the same version.
 
-## Unreleased
+## 0.2.0
 
-- **Asset Forge 2D**: characters whose equipment changes how they look (`forge.character`). Each piece (hair, helmet, chest, gloves, legs, boots, cape, weapon, shield) is exported as its own sprite sheet with the same frames as the body, and `character.json` tells the game the order to draw them. The same piece fits four body shapes, follows every animation and works in 1, 2, 4 or 8 directions. Includes 21 ready-made pieces, five animations and a browser page to dress the character (`lab/character.html`).
-- **Asset Forge 2D**: animated sprites from a drawn character (`forge.figure`). One turnaround sheet, drawn by a person or an image generator, becomes sprite sheets of ten movements in up to eight directions, with exchangeable armour, weapons, shields, capes and swinging hair, and effects that follow the blade and the feet. The face is the same picture in every frame, while loose hair swings. The steps fit the length of the legs, blows gather, strike and hold, and the manifest gives the speed of the ground, so that feet do not slide in the game. Three commands cover the whole work: `prompt` writes the request for each sheet, `check-sheet` refuses a sheet that cannot work and says what to ask for, and `figure` makes the sheets, the layers and an animated preview.
-- **Asset Forge 2D**: a pixel art finish for drawn characters (`"look": "pixel"`): a few flat tones for each material, a dark outline and lines between the parts, from any sheet. `prompt --style` has three ready styles (`painted`, `anime`, `pixel`). New `cast` movement, and the manifest says in which frame and where a blow lands or a spell leaves.
-- **Asset Forge 2D**: robes and long skirts in `forge.figure`. They move as cloth that follows the legs and keeps its length; `prompt --robe` asks for a sheet that works. Shields (`"kind": "shield"`) turn with the left arm, and the new `block` movement raises them.
-- **Asset Forge 2D**: ready-made readers for Godot 4 and Phaser (`engines/`) that play figures, layers and effects from their JSON, say when a blow lands and how fast to move the figure.
-- **Asset Forge 2D**: equipment that changes while the game runs (`"layers"` of a drawn character). Each piece and each item has its own small sheets and an icon for the drop and the inventory; `equip`, `unequip` and `icon` in the Godot and Phaser readers change it in the middle of a step. Armour made later, in another file, fits the same character (`add_pieces`, `addPieces`). Each weapon brings its own trail and its own point of the blow, a cape or a blade passes before and behind the body, and sword and staff work in the same character.
-- **Asset Forge 2D**: drawn characters in high resolution. The painted look is now 256 pixels tall by default (up to 512), with all the colours of the drawing, smooth light, soft edges, soft trails and 96-pixel icons; `effect --smooth` makes effects to match. Pixel art keeps its hard edges. `figure` shares the work among the processor cores, sheets that do not fit in 4096 pixels go on in another file, `"pack": true` leaves out the empty space (always in `layers`, up to seven times less memory), and the Godot and Phaser readers understand all of it and choose the filter.
-- **Asset Forge 2D**: staffs are held as a person holds them. The staff stands on the ground beside the figure, both hands hold it in a blow, a thrust and a parry, and it stays outside the body, the robe and the armour, however wide they are.
-- **Asset Forge 2D**: hands that hold. The hand of a drawn character is built with a palm, four fingers and a thumb, in the size and the colours of the drawing; it closes around the handle of each weapon and is a fist when it is empty, in every direction. `figure` warns when a hand cannot close around a handle. No wrist turns or bends more than that of a person, with a sword or with a staff: the arm follows the blade, the elbow goes where the wrist rests, and a movement of your own that asks for more gets a warning. Nobody drags a sword: it is carried with a bent arm and the blade off the ground in every movement, and `figure` warns about a weapon whose point goes along the ground.
-- **Asset Forge 2D**: figures of any build. The free arm goes around the hips of each body, what an arm hides in the side view takes the tone beside it (no dark patches on armour), a hand in front of clothes of the same colour has a line around it, and blades are thin at the point from every side.
-- **Asset Forge 2D**: hands that open. In `cast` the hand that throws the spell opens, with its fingers and thumb apart and the palm to the target; `open` does it in a movement of your own. A shield stays at the side of the body in a blow (`shield`), blows, thrusts and spells have poses of their own where the body would hide them (`by`), and the frame of a blow shows the very moment at any speed.
-- **Asset Forge 2D**: more mistakes are found before anything is drawn. A sheet with a gap in the body, with the front view twice or with diagonal views that are not standing figures is refused; so are poses with unknown parts or wrong values, names that would give two files the same name, and two weapons in one hand. The readers for Godot and Phaser refuse a wrong animation or direction, and say when a blow lands in the first picture too.
-- **Asset Forge 2D**: PNG files with one transparent colour are read as transparent, and broken ones are refused.
-- **Asset Forge 2D**: animated effects of skills (`forge.effects` and the command `effect`): slash wave, spin, energy ball, explosion, ice, lightning, magic circle, healing light and more, in 17 colour ramps.
+Characters for 2D games: one drawn sheet becomes animated sprites, with equipment that changes while the game runs and effects that follow the blade. Everything new is in Asset Forge 2D. Music Forge and Asset Forge 3D did not change, and the demo assets of 0.1.0 still come out with the same pixels.
+
+### Drawn characters (`forge.figure`)
+
+- **From a sheet to sprites.** One turnaround sheet, drawn by a person or an image generator, becomes sprite sheets of ten movements in up to eight directions. `prompt` writes the request for each sheet, `check-sheet` refuses a sheet that cannot work and says what to ask for, and `figure` makes the sheets and an animated preview. The face is the same picture in every frame.
+- **Two looks.** The painted look is 256 pixels tall (up to 512), with the colours of the drawing and soft edges. `"look": "pixel"` has a few flat tones, a dark outline and hard edges. `prompt --style` has three ready styles: `painted`, `anime` and `pixel`.
+- **Movement.** Steps fit the length of the legs, blows gather, strike and hold, and the manifest gives the speed of the ground, so that feet do not slide in the game. It also says in which frame and where a blow lands or a spell leaves. Hair, capes, robes and long skirts swing and keep their length.
+- **Hands and wrists.** A hand has a palm, four fingers and a thumb; it closes around each handle, is a fist when it is empty and opens for a spell. No wrist turns or bends more than that of a person, in any movement or direction. Swords stay off the ground, and staffs are held with both hands in a blow, a thrust and a parry.
+- **Figures of any build.** The free arm goes around the hips of each body, and weapons stay outside robes and armour. Blows, thrusts and spells have poses of their own in the directions where the body would hide them.
+- **Movements of your own**, with keys for the arms, the blade (`blade`), open hands (`open`), the arm with a shield (`shield`) and single directions (`by`).
+
+### Equipment that changes while the game runs
+
+- **Layers of a drawn character** (`"layers"`): each piece and each item has its own small sheets and an icon for the drop and the inventory. Armour made later, in another file, fits the same character. Each weapon brings its own trail and its own point of the blow, and sword and staff work in the same character.
+- **Readers for Godot 4 and Phaser** (`engines/`): they play figures, layers and effects from their JSON, change equipment in the middle of a step (`equip`, `unequip`, `icon`), say when a blow lands and how fast to move the figure.
+- **Characters without a drawing** (`forge.character`): 21 ready-made pieces that fit four body shapes, with five animations, in 1, 2, 4 or 8 directions, and a browser page to dress the character (`lab/character.html`).
+
+### Effects
+
+- Animated effects of skills (`forge.effects` and the command `effect`): slash wave, spin, energy ball, explosion, ice, lightning, magic circle, healing light and more, in 17 colour ramps. `--smooth` makes effects to match the painted look.
+
+### Mistakes found before the pictures are made
+
+- Refused, with the reason: sheets with a gap in the body, with a repeated view or with views that are not standing figures; poses with unknown parts or wrong values; names that would give two files the same name; two weapons in one hand; broken PNG files.
+- Warned about: hands that cannot close around a handle, wrists that cannot do what a movement asks, and weapons that go into the ground.
+
+### Good to know
+
+- Each weapon gives every movement its own version, because the hand closes around it. In high resolution, the layers of one set of equipment in four directions took one to three minutes on four cores, and 73 to 151 MB in the memory of the game with everything loaded. Pixel art needs much less.
+- PNG files with one transparent colour are now read as transparent.
 
 ## 0.1.0
 
