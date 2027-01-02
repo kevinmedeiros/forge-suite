@@ -243,7 +243,7 @@ heroi.png: cannot be used
 - **sway**: quanto o cabelo solto balança: 1 é o padrão, 0 deixa parado, até 3. O rosto nunca se mexe com ele, e um capacete não balança.
 - **items**: kind é weapon (na mão), shield (no braço esquerdo), hip (na cintura: bainha), cape ou hair (rabo de cavalo ou trança, que balança). index é a posição do objeto na folha, da esquerda para a direita, a partir de 0. length é o tamanho em relação à altura do personagem. O escudo é desenhado de frente e em pé; as costas dele saem em tons escuros, ou de outro desenho da folha com "back": 1 (a posição dele). Uma arma com length de 0.8 ou mais é levada como **cajado**: em pé, ao lado do corpo, com a ponta de baixo no chão; no golpe, na estocada e ao aparar, as duas mãos seguram o cabo. O forge afasta o cajado do tronco, das pernas e da roupa sozinho, com a largura de cada robe ou armadura, e a magia do cast sai da ponta dele. Para decidir você mesmo, use "staff": true ou false. A mão segura a arma logo abaixo da guarda; para outro lugar, use "grip" (0 = ponta, 1 = a outra ponta).
 - **view**: side (idle e plataforma), rpg (2.5D visto de cima), isometric ou o ângulo da câmera. **directions**: 1, 2, 4, 8 ou uma lista.
-- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem tem escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
+- **animations**: idle, walk, run, attack, thrust, cast (conjurar), parry (aparar com a arma), block (defender com o escudo), hurt e die. Padrão: todas; block só entra sozinho quando o personagem veste um escudo. **fps** (4 a 60): mais quadros por segundo deixam o movimento mais macio e as folhas maiores.
 - **pack**: true tira o espaço vazio em volta de cada quadro. As folhas ocupam de 2 a 7 vezes menos memória, mas deixam de ter uma grade: o lugar de cada quadro está no JSON, em rects. Os leitores de engines/ entendem os dois jeitos. Em layers já é o padrão.
 - **colors**: cor do rastro da arma (blade), do impacto (hit) e da poeira (ground); os nomes estão no comando presets. **style**: { "colors": 64, "line": [24, 20, 28] } — line: null tira o contorno.
 
@@ -264,7 +264,7 @@ desenhar(a.file, coluna * a.cell[0], linha * a.cell[1], a.cell[0], a.cell[1], he
 
 Desenhe sempre pelo anchor: assim o personagem não pula ao trocar de movimento. O **filtro** depende do acabamento: Linear quando o JSON tem smooth: true (pintura), Nearest em pixel art. Os leitores de engines/ escolhem sozinhos.
 
-As folhas têm até 4096 pixels de largura e de altura, para abrir também em celulares; "maxSize" muda esse limite. Quando as direções não cabem em uma folha, a entrada traz também **pages** (os arquivos) e **turns** (quantas direções há em cada um): a direção d está em pages[Math.floor(d / turns)], e na conta acima d vira d % turns. a.effects é uma entrada igual, com a célula e a âncora dela.
+As folhas têm até 4096 pixels de largura e de altura, para abrir também em celulares; "maxSize" muda esse limite. Quando as direções não cabem em uma folha, a entrada traz também **pages** (os arquivos: o segundo termina em _p2, o terceiro em _p3) e **turns** (quantas direções há em cada um): a direção d está em pages[Math.floor(d / turns)], e na conta acima d vira d % turns. a.effects é uma entrada igual, com a célula e a âncora dela.
 
 Com "pack": true não há cell, columns nem lines. rects tem um item para cada quadro, uma direção depois da outra; null é um quadro vazio:
 
@@ -364,6 +364,9 @@ ctx.saveJSON('herois/heroi', r.manifest);
 Movimento novo também é dado: "motions": { "acenar": { "duration": 600, "loop": true, "keys": [[0, {}], [0.5, { "armL": [150, 20, 20, 0] }]] } }. Ângulos em graus; os movimentos prontos estão em src/generators/motions.js. O que dá vida a um golpe:
 
 - **blade**: para onde a arma aponta, [para cima, para a esquerda, giro]: 0 é para a frente, 90 é para cima, 160 é por cima do ombro. A mão se ajusta sozinha, e a lâmina faz um arco só. O pulso nunca vai além do que um pulso de verdade faz: se a lâmina pedir mais, ela para antes, e o comando avisa em que instante. Mova o braço (armR) para o antebraço acompanhar a lâmina.
+- **event**: { "time": 0.5, "at": "weapon", "along": 1 } diz quando o golpe acerta e onde: along é o lugar na arma, 0 = a mão, 1 = a ponta. at também pode ser "shield" ou "hand.L".
+
+**O que o comando confere por você.** Uma pose com um nome errado, com números a menos ou com um valor impossível é recusada, com o nome do movimento. Ele avisa quando o pulso não alcança a lâmina, quando a mão não fecha no cabo e quando a ponta da arma arrasta no chão em um movimento que anda. Nomes de movimentos, conjuntos e itens usam letras, números, "-" e "_", e dois nomes que dariam o mesmo arquivo são recusados.
 - **stretch**: o tronco encolhe antes do golpe (0.92), estica nele (1.08) e encolhe de novo quando acerta.
 - **root**, **footL** e **footR**: o quadril vai para trás e depois para a frente, e um pé dá o passo. As medidas são de uma perna normal; em um personagem de perna curta, o forge diminui o passo sozinho.
 - **Tempo**: prepare devagar, segure um instante lá atrás, solte o golpe em um ou dois quadros e segure onde ele acertou.

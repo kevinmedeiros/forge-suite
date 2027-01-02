@@ -10,6 +10,8 @@
 'use strict';
 const { clamp, lerp, smooth } = turn, TAU = 2 * Math.PI, wave = (t, late) => Math.cos(TAU * (t - (late || 0))), part = (t) => t - Math.floor(t);
 
+/** The parts of a pose and how many numbers each one has; 0 = one number that is not in a list. */
+const SIZES = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 0, track: 0, plant: 0, butt: 0, root: 3, hips: 3, spine: 3, head: 3, armR: 4, armL: 4, legR: 4, legL: 4, footR: 5, footL: 5, handR: 3, handL: 3, blade: 3, hold: 3, end: 3, left: 2, elbow: 2, cape: 4, hair: 3 };
 /** Guard: knees soft, left side in front, the weapon ready. Every movement begins and ends in it. */
 const STAND = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 1, track: 0.86, root: [0, -0.04, 0], hips: [0, -14, 0], spine: [7, -18, 0], head: [-5, 15, 0], armR: [0, 24, 32, 0], armL: [20, 18, 66, -8], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], footL: [0.006, 0, 0.1, 0, 6], footR: [0.01, 0, -0.1, 0, 34], handR: [34, 30, 0], handL: [0, 0, 0], blade: [-18, -19, 40] };
 /**
@@ -43,12 +45,12 @@ const way = (g) => (g.front + g.back) / g.stand;
 
 function idle(t, yaw, has) {
   // one breath: the knees give, the chest opens, then the arms and the blade follow
-  const b = wave(t), late = wave(t, 0.1), later = wave(t, 0.17), side = Math.sin(TAU * t), body = { stretch: 1 + 0.03 * b, root: [0.009 * side, -0.056 + 0.019 * b, 0.006 * b] };
+  const b = wave(t), late = wave(t, 0.1), later = wave(t, 0.17), side = Math.sin(TAU * t), body = { stretch: 1 + 0.02 * b, root: [0.009 * side, -0.05 + 0.013 * b, 0.006 * b] };
   if (has.staff) {
     const r = staffRest(yaw, has), [x, z] = sideOf(yaw);
     return Object.assign({}, STAND, r, body, { hips: [0, r.hips[1] + 2 * side, 1.2 * side], spine: [8 - 4 * b, r.spine[1] + 2 * side, side], head: [-5 + 2 * late, r.head[1] - 2 * side, 0], armL: [4 - 5 * late, 18 + 4 * late, 40 - 8 * late, 0], hold: [x, -0.42 - 0.03 * late, z + 0.02 * late] });
   }
-  return Object.assign({}, STAND, body, { hips: [0, -14 + 2 * side, 1.2 * side], spine: [9 - 4 * b, -18 + 3 * side, 1 * side], head: [-5 + 2 * late, 15 - 2 * side, 0], armR: [0 - 4 * late, 24 + 5 * late, 34 - 6 * late, 0], armL: [20 - 6 * late, 18 + 5 * late, 68 - 8 * late, -8], blade: [-18 + 6 * later, -19 + 2 * side, 40] });
+  return Object.assign({}, STAND, body, { hips: [0, -14 + 2 * side, 1.2 * side], spine: [9 - 4 * b, -18 + 3 * side, 1 * side], head: [-5 + 2 * late, 15 - 2 * side, 0], armR: [0 - 3 * late, 24 + 3 * late, 34 - 3 * late, 0], armL: [20 - 6 * late, 18 + 5 * late, 68 - 8 * late, -8], blade: [-18 + 3 * later, -19 + 2 * side, 40] });
 }
 /** The end of a staff on the way: it stands on the ground as long as the foot of the other side, and goes to the front with it. */
 const STICK = { stand: 0.5, front: 0.235, back: 0.1616, heel: 0, toe: 0, roll: 0, lift: 0.07 };
@@ -58,8 +60,8 @@ function walk(t, yaw, has) {
     track: 0.5, stretch: 1 + 0.028 * up, root: [0.02 * wave(t, 0.29), -0.03 + 0.022 * up, 0.006 * Math.cos(2 * TAU * (t - 0.2))], hips: [2, -11 * s, 4 * wave(t, 0.27)],
     spine: [5 - 1.5 * late, twist, -2.5 * wave(t, 0.29)], head: [-3, -twist * 0.9, 1.5 * wave(t, 0.29)],
     armL: h ? [20 - 12 * wave(t, 0.05), 16, 62 - 5 * wave(t, 0.13), -8] : [2 - 38 * wave(t, 0.05), 11, 30 - 16 * wave(t, 0.15), 0],
-    armR: w ? [-4 + 22 * wave(t, 0.06), 20, 16 + 8 * wave(t, 0.17), 0] : [2 + 38 * wave(t, 0.05), 11, 30 + 16 * wave(t, 0.15), 0],
-    blade: w ? [-32 + 8 * wave(t, 0.1), -16 + 4 * wave(t, 0.2), 40] : null, handR: [0, 0, 0],
+    armR: w ? [-6 + 21 * wave(t, 0.06), 21, 32 + 8 * wave(t, 0.17), 0] : [2 + 38 * wave(t, 0.05), 11, 30 + 16 * wave(t, 0.15), 0],
+    blade: w ? [-12 + 9 * wave(t, 0.1), -18 + 4 * wave(t, 0.2), 40] : null, handR: [0, 0, 0],
     footL: step(t, WALK), footR: step(t + 0.5, WALK),
   });
   if (!staff) return pose;
@@ -73,8 +75,8 @@ function run(t, yaw, has) {
     track: 0.4, stretch: 1 + 0.045 * up, root: [0.012 * wave(t, 0.18), -0.018 + 0.042 * up, 0.01 * Math.cos(2 * TAU * (t - 0.3))], hips: [10, -17 * s, 4 * wave(t, 0.16)],
     spine: [19 - 3 * up, twist, -2.5 * wave(t, 0.18)], head: [-8, -twist * 0.9, 0],
     armL: h ? [34 - 20 * wave(t, 0.03), 12, 84 - 8 * wave(t, 0.1), -14] : [4 - 58 * wave(t, 0.03), 12, 96 - 16 * wave(t, 0.1), 0],
-    armR: w ? [-50 + 12 * wave(t, 0.05), 38, 10 + 5 * wave(t, 0.15), -38] : [4 + 58 * wave(t, 0.03), 12, 96 + 16 * wave(t, 0.1), 0],
-    blade: w ? [-134 + 8 * wave(t, 0.1), -20, 30] : null, handR: [0, 0, 0],
+    armR: w ? [-17 + 21 * wave(t, 0.03), 30, 94 + 8 * wave(t, 0.1), 0] : [4 + 58 * wave(t, 0.03), 12, 96 + 16 * wave(t, 0.1), 0],
+    blade: w ? [34 + 10 * wave(t, 0.06), -20, 35] : null /* the elbow bent and the point up: a blade never goes over the ground */, handR: [0, 0, 0],
     footL: step(t, RUN), footR: step(t + 0.5, RUN),
   });
   if (!staff) return pose;
@@ -92,28 +94,28 @@ const ATTACK = [
   [0.35, { stretch: 1.075, root: [-0.012, -0.03, -0.1], hips: [-6, -35, 0], spine: [-18, -50, -8], head: [2, 44, 0], armR: [110, 44, 50, 0], armL: [78, 7, 24, 0], blade: [144, -42, 0], footL: [0.006, 0.1, 0.22, 20, 6], footR: [0.01, 0, -0.1, 0, 44] }],
   [0.41, { stretch: 1.1, root: [0, -0.08, 0.1], hips: [6, -4, 0], spine: [12, -8, 2], head: [-6, 10, 0], armR: [138, 11, 6, 4], armL: [6, 24, 50, 0], blade: [85, 26, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -18, 36] }],
   [0.47, { stretch: 1, root: [0, -0.15, 0.17], hips: [12, 14, 0], spine: [30, 22, 6], head: [-17, -16, 0], armR: [79, -1, 4, 4], armL: [-44, 30, 40, 0], blade: [6, 34, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -38, 32] }],
-  [0.55, { stretch: 0.9, root: [0, -0.19, 0.19], hips: [14, 18, 0], spine: [40, 32, 9], head: [-20, -24, 0], armR: [49, -16, 4, 4], armL: [-58, 34, 36, 0], blade: [-33, 27, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -44, 32] }],
-  [0.7, { stretch: 0.93, root: [0, -0.18, 0.18], hips: [13, 17, 0], spine: [37, 30, 8], head: [-18, -22, 0], armR: [49, -13, 6, 2], armL: [-50, 32, 40, 0], blade: [-29, 27, 4], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -42, 32] }],
+  [0.55, { stretch: 0.9, root: [0, -0.19, 0.19], hips: [14, 18, 0], spine: [36, 24, 7], head: [-20, -24, 0], armR: [46, 8, 14, 0], armL: [-58, 34, 36, 0], blade: [-33, 27, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -44, 32] }],
+  [0.7, { stretch: 0.93, root: [0, -0.18, 0.18], hips: [13, 17, 0], spine: [34, 23, 6], head: [-18, -22, 0], armR: [43, 8, 18, 0], armL: [-50, 32, 40, 0], blade: [-29, 27, 4], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -42, 32] }],
   [0.86, { stretch: 1.02, root: [0, -0.07, 0.06], hips: [2, -4, 0], spine: [12, 0, 1], head: [-6, 2, 0], armR: [24, 10, 16, 0], armL: [4, 22, 58, 0], blade: [-18, 4, 28], footL: [0.006, 0.05, 0.22, 8, 6], footR: [0.01, 0, -0.1, -8, 34] }],
   [1, {}],
 ];
 const THRUST = [
   [0, {}],
-  [0.16, { stretch: 0.92, root: [0, -0.11, -0.05], hips: [2, -32, 0], spine: [10, -44, 0], head: [-7, 40, 0], armR: [-34, 18, 112, 0], armL: [60, 8, 30, 0], blade: [4, 4, 40], footR: [0.01, 0, -0.1, 0, 44] }],
-  [0.34, { stretch: 0.89, root: [0, -0.13, -0.1], hips: [3, -38, 0], spine: [12, -52, 0], head: [-8, 47, 0], armR: [-52, 18, 126, 0], armL: [80, 6, 10, 0], blade: [6, 6, 40], footL: [0.006, 0.05, 0.18, 14, 6], footR: [0.01, 0, -0.1, 0, 48] }],
-  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [22, 32, 0], head: [-15, -26, 0], armR: [80, 26, 4, 0], armL: [-52, 28, 20, 0], blade: [8, 2, 25], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36] }],
-  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [28, 38, 0], head: [-18, -32, 0], armR: [84, 30, 4, 0], armL: [-66, 30, 10, 0], blade: [8, 2, 25], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36] }],
-  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [26, 34, 0], head: [-16, -28, 0], armR: [78, 26, 8, 0], armL: [-60, 29, 16, 0], blade: [2, 4, 25], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36] }],
+  [0.16, { stretch: 0.92, root: [0, -0.11, -0.05], hips: [2, -32, 0], spine: [10, -44, 0], head: [-7, 40, 0], armR: [-25, 22, 96, 0], armL: [44, 24, 70, -6], blade: [4, 4, 30], footR: [0.01, 0, -0.1, 0, 44] }],
+  [0.34, { stretch: 0.89, root: [0, -0.13, -0.1], hips: [3, -38, 0], spine: [12, -52, 0], head: [-8, 47, 0], armR: [-38, 22, 108, 0], armL: [50, 27, 76, -6], blade: [4, 4, 28], footL: [0.006, 0.05, 0.18, 14, 6], footR: [0.01, 0, -0.1, 0, 48] }],
+  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [22, 32, 0], head: [-15, -26, 0], armR: [68, 28, 12, 0], armL: [-52, 28, 20, 0], blade: [8, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36] }],
+  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [28, 38, 0], head: [-18, -32, 0], armR: [73, 29, 10, 0], armL: [-66, 30, 10, 0], blade: [8, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36] }],
+  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [26, 34, 0], head: [-16, -28, 0], armR: [65, 26, 18, 0], armL: [-60, 29, 16, 0], blade: [2, 4, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36] }],
   [0.84, { stretch: 1.01, root: [0, -0.08, 0.08], hips: [2, -4, 0], spine: [11, -4, 0], head: [-6, 4, 0], armR: [24, 16, 32, 0], armL: [4, 20, 50, 0], blade: [-6, -4, 40], footL: [0.006, 0.05, 0.25, 8, 6], footR: [0.01, 0, -0.1, -10, 36] }],
   [1, {}],
 ];
 // the blade goes up across the body, the blow pushes it and the whole body back, and the knees stop it
 const guard = (arm, side) => [
   [0, {}],
-  [0.15, { stretch: 1.03, root: [0, -0.045, 0.02], hips: [0, -8, 0], spine: [6, -8, 0], head: [-5, 7, 0], armR: arm, armL: [46, 15, 78, 0], blade: [46, side * 0.6, 20] }],
+  [0.15, { stretch: 1.03, root: [0, -0.045, 0.02], hips: [0, -8, 0], spine: [6, -8, 0], head: [-5, 7, 0], armR: arm, armL: [46, 15, 78, 0], blade: [46, side * 0.6, 20], footL: [0.006, 0.035, 0.15, 8, 6] }],
   [0.28, { stretch: 0.96, root: [0, -0.085, 0.045], hips: [1, -7, 0], spine: [13, -6, 0], head: [-9, 5, 0], armR: [arm[0] + 6, arm[1], arm[2] - 6, 0], armL: [50, 14, 84, 0], blade: [64, side, 0], footL: [0.006, 0, 0.2, 0, 6] }],
-  [0.38, { stretch: 0.91, root: [0, -0.09, -0.1], hips: [-5, -16, 0], spine: [-14, -26, -6], head: [0, 24, 0], armR: [arm[0] - 14, arm[1] + 6, arm[2] + 34, 0], armL: [40, 24, 98, 0], blade: [98, side * 1.1, 0], footL: [0.006, 0.01, 0.2, 20, 6], footR: [0.01, 0, -0.1, 0, 38] }],
-  [0.52, { stretch: 0.92, root: [0, -0.14, -0.075], hips: [0, -14, 0], spine: [5, -20, -3], head: [-4, 18, 0], armR: [arm[0] - 6, arm[1] + 2, arm[2] + 18, 0], armL: [42, 19, 92, 0], blade: [80, side, 0], footL: [0.006, 0, 0.2, 0, 6], footR: [0.01, 0, -0.1, 0, 38] }],
+  [0.38, { stretch: 0.91, root: [0, -0.09, -0.1], hips: [-5, -16, 0], spine: [-14, -26, -6], head: [0, 24, 0], armR: [arm[0] - 8, arm[1] + 14, arm[2] + 4, 0], armL: [40, 24, 98, 0], blade: [86, side * 0.7, 0], footL: [0.006, 0.01, 0.2, 20, 6], footR: [0.01, 0, -0.1, 0, 38] }],
+  [0.52, { stretch: 0.92, root: [0, -0.14, -0.075], hips: [0, -14, 0], spine: [5, -20, -3], head: [-4, 18, 0], armR: [arm[0] - 7, arm[1] + 9, arm[2] + 4, 0], armL: [42, 19, 92, 0], blade: [76, side * 0.8, 0], footL: [0.006, 0, 0.2, 0, 6], footR: [0.01, 0, -0.1, 0, 38] }],
   [0.74, { stretch: 1, root: [0, -0.06, -0.01], hips: [0, -12, 0], spine: [7, -12, 0], head: [-5, 11, 0], armR: [arm[0] - 16, arm[1] + 6, arm[2], 0], armL: [34, 17, 76, 0], blade: [44, side * 0.6, 20], footL: [0.006, 0.02, 0.15, 4, 6] }],
   [1, {}],
 ];
@@ -135,9 +137,9 @@ const CAST = [
   [0.15, { stretch: 0.93, root: [0, -0.1, -0.02], hips: [2, -12, 0], spine: [18, -10, 0], head: [2, 8, 0], armR: [-9, 29, 34, 0], armL: [34, 0, 112, 0], blade: [-30, -24, 40] }],
   [0.32, { stretch: 1.04, root: [0, -0.045, -0.08], hips: [-4, 6, 0], spine: [-9, 26, 0], head: [-2, -24, 0], armR: [-17, 35, 6, 0], armL: [6, 20, 132, 0], blade: [-28, -14, 40], footL: [0.006, 0.06, 0.13, 14, 6], footR: [0.01, 0, -0.1, 0, 36] }],
   [0.42, { stretch: 1.06, root: [0, -0.035, -0.095], hips: [-5, 9, 0], spine: [-13, 32, 0], head: [0, -29, 0], armR: [-24, 40, 4, 0], armL: [-4, 24, 136, 0], blade: [-38, -8, 40], footL: [0.006, 0.1, 0.2, 18, 6], footR: [0.01, 0, -0.1, 0, 36] }],
-  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-46, 37, 4, 0], armL: [96, -2, 2, 0], blade: [-100, -30, 40], handL: [-44, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40] }],
-  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-54, 38, 4, 0], armL: [92, -2, 8, 0], blade: [-122, -31, 40], handL: [-50, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40] }],
-  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-42, 36, 4, 0], armL: [86, 0, 16, 0], blade: [-113, -37, 40], handL: [-42, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40] }],
+  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-30, 42, 18, 0], armL: [96, -2, 2, 0], blade: [-72, -38, 20], handL: [-44, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40] }],
+  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-36, 44, 16, 0], armL: [92, -2, 8, 0], blade: [-84, -40, 20], handL: [-50, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40] }],
+  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-28, 40, 20, 0], armL: [86, 0, 16, 0], blade: [-76, -40, 20], handL: [-42, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40] }],
   [0.88, { stretch: 1.02, root: [0, -0.06, 0.05], hips: [2, -18, 0], spine: [10, -24, 0], head: [-6, 22, 0], armR: [-5, 27, 16, 0], armL: [44, 14, 54, 0], blade: [-51, -20, 40], footL: [0.006, 0.05, 0.22, 6, 6], footR: [0.01, 0, -0.1, -6, 36] }],
   [1, {}],
 ];
@@ -155,16 +157,16 @@ const STAFFATTACK = (yaw) => withStaff(ATTACK, [null,
   { hold: [-0.74, 0.34, -0.1], blade: [132, 28, 0], butt: 0.9, left: [1, -0.62] },
   { hold: [-0.28, 0.08, 0.78], blade: [78, 3, 0], butt: 0.87, left: [1, -0.61], elbow: [25, 32] },
   { hold: [0.05, -0.52, 0.8], blade: [25, 4, 0], butt: 0.8, left: [1, -0.53], elbow: [20, 38] },
-  { hold: [-0.12, -0.73, 0.58], blade: [2, -4, 0], butt: 0.77, left: [1, -0.63], elbow: [47, 66] },
-  { hold: [-0.1, -0.78, 0.58], blade: [2, 13, 0], butt: 0.76, left: [1, -0.68], elbow: [47, 51] },
+  { spine: [40, 32, 9], hold: [-0.12, -0.73, 0.58], blade: [2, -4, 0], butt: 0.77, left: [1, -0.63], elbow: [47, 66] },
+  { spine: [37, 30, 8], hold: [-0.1, -0.78, 0.58], blade: [2, 13, 0], butt: 0.76, left: [1, -0.68], elbow: [47, 51] },
   { hold: beside(yaw, 0.14, -0.58, -0.02), blade: [upright(yaw, 55), 14, 0], butt: 1.1, left: [0.2, -0.5], elbow: [46, 22] }, null]);
 // the right hand pushes near the end, and the left one guides in front
 const STAFFTHRUST = (yaw) => withStaff(THRUST, [null,
   { hold: [-0.55, -0.75, 0.1], blade: [14, 18, 0], butt: 0.7, left: [0.85, 0.62] },
   { hold: [-0.56, -0.8, -0.08], blade: [8, 20, 0], butt: 0.6, left: [1, 0.72] },
-  { spine: [22, 2, 0], head: [-15, 2, 0], hold: [-0.31, -0.61, 0.42], blade: [13, 11, 0], butt: 0.48, left: [1, 0.26], elbow: [74, 12] },
-  { spine: [27, 4, 0], head: [-18, 0, 0], hold: [-0.33, -0.58, 0.36], blade: [11, 14, 0], butt: 0.5, left: [1, 0.28], elbow: [68, -6] },
-  { spine: [25, 3, 0], head: [-16, 0, 0], hold: [-0.3, -0.59, 0.36], blade: [11, 8, 0], butt: 0.56, left: [1, 0.17], elbow: [64, 2] },
+  { spine: [22, 2, 0], head: [-15, 2, 0], hold: [-0.34, -0.39, 0.02], blade: [13, 11, 0], butt: 0.48, left: [1, 0.64] },
+  { spine: [27, 4, 0], head: [-18, 0, 0], hold: [-0.34, -0.39, 0.02], blade: [11, 14, 0], butt: 0.5, left: [1, 0.64] },
+  { spine: [25, 3, 0], head: [-16, 0, 0], hold: [-0.34, -0.43, 0], blade: [11, 8, 0], butt: 0.56, left: [1, 0.6] },
   { hold: beside(yaw, -0.05, -0.51, 0.04), blade: [upright(yaw, 60), 12, 0], butt: 1.12, left: [0.15, 0.25], elbow: [25, 2] }, null]);
 // it goes up, and then its head falls to the front: the spell leaves from it
 const STAFFCAST = (yaw) => withStaff(CAST, [null,
@@ -194,9 +196,9 @@ const STAFFGUARD = (yaw) => {
 
 const HURT = [
   [0, { stretch: 1.02, root: [0, -0.04, -0.03], spine: [-8, -4, 0], head: [-8, 6, 0], armR: [42, 30, 10, 0], armL: [26, 32, 56, 0], blade: [18, -28, 40] }],
-  [0.16, { stretch: 1.05, root: [0, -0.03, -0.12], hips: [-10, 6, 4], spine: [-30, 20, 9], head: [-16, -8, 10], armR: [84, 57, 10, 0], armL: [64, 64, 40, 0], blade: [62, -44, 0], footL: [0.006, 0.03, 0.14, 26, 6], footR: [0.01, 0, -0.1, 0, 30] }],
-  [0.34, { stretch: 0.92, root: [0, -0.11, -0.15], hips: [0, 2, 4], spine: [6, 10, 6], head: [14, -2, 8], armR: [50, 38, 42, -6], armL: [40, 40, 70, 0], blade: [36, -41, 40], footL: [0.006, 0, 0.1, 4, 6], footR: [0.01, 0, -0.3, 0, 30] }],
-  [0.54, { stretch: 0.9, root: [0, -0.14, -0.12], hips: [6, -4, 0], spine: [28, -4, 2], head: [16, 4, 2], armR: [38, 20, 20, -4], armL: [30, 18, 84, 0], blade: [-12, -23, 40], footR: [0.01, 0, -0.3, 0, 30] }],
+  [0.16, { stretch: 1.05, root: [0, -0.03, -0.12], hips: [-10, 6, 4], spine: [-30, 20, 9], head: [-16, -8, 10], armR: [84, 57, 10, 0], armL: [64, 64, 40, 0], blade: [55, -60, 14], footL: [0.006, 0.03, 0.14, 26, 6], footR: [0.01, 0.045, -0.17, -10, 30] }],
+  [0.34, { stretch: 0.92, root: [0, -0.11, -0.15], hips: [0, 2, 4], spine: [6, 10, 6], head: [14, -2, 8], armR: [50, 38, 28, 0], armL: [40, 40, 70, 0], blade: [34, -30, 16], footL: [0.006, 0, 0.1, 4, 6], footR: [0.01, 0, -0.3, 0, 30] }],
+  [0.54, { stretch: 0.9, root: [0, -0.14, -0.12], hips: [6, -4, 0], spine: [28, -4, 2], head: [16, 4, 2], armR: [38, 20, 20, -4], armL: [30, 18, 84, 0], blade: [-8, -23, 24], footR: [0.01, 0, -0.3, 0, 30] }],
   [0.8, { stretch: 0.98, root: [0, -0.07, -0.04], hips: [1, -10, 0], spine: [14, -14, 0], head: [0, 12, 0], armR: [22, 24, 14, 0], armL: [24, 19, 72, 0], blade: [-25, -20, 40], footR: [0.01, 0.03, -0.18, 0, 32] }],
   [1, {}],
 ];
@@ -227,17 +229,17 @@ const STAFFDIE = withStaff(DIE, [
  * duration: milliseconds. rate: part of the frames per second that it needs (a slow movement needs fewer). wind: how hard the air pushes the cape.
  * effects, in time from 0 to 1: trail [from, to] and pierce follow the blade; hit { time, at: place on the blade, or on: 'shield' }; steps: when each foot touches the ground; fall.
  * way: how far the ground goes in one cycle, in the same lengths as the feet; from it the game knows how fast to move the figure.
- * event: { time, at: 'weapon', 'shield' or 'hand.L' }: when and where the blow lands or the spell leaves; the game puts its own effect there.
+ * event: { time, at: 'weapon', 'shield' or 'hand.L', along: for a weapon, 0 = the hand, 1 = its point }: when and where the blow lands or the spell leaves; the game puts its own effect there.
  */
 const MOTIONS = {
   idle: { duration: 1500, rate: 0.6, loop: true, pose: idle, wind: 0 },
   walk: { duration: 800, loop: true, pose: walk, wind: 9, way: way(WALK) },
   run: { duration: 540, rate: 1.1, loop: true, pose: run, wind: 38, way: way(RUN), effects: { steps: [[0, 'L'], [0.5, 'R']] } },
   attack: { duration: 720, rate: 1.15, keys: ATTACK, event: { time: 0.46, at: 'weapon' }, staff: { keys: STAFFATTACK }, effects: { trail: [0.37, 0.58] } },
-  thrust: { duration: 700, rate: 1.15, keys: THRUST, event: { time: 0.43, at: 'weapon' }, staff: { keys: STAFFTHRUST }, effects: { pierce: 0.42, hit: { time: 0.43, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
-  cast: { duration: 900, keys: CAST, event: { time: 0.5, at: 'hand.L' }, staff: { keys: STAFFCAST, event: { time: 0.59, at: 'weapon' } } },
+  thrust: { duration: 700, rate: 1.15, keys: THRUST, event: { time: 0.43, at: 'weapon', along: 1 }, staff: { keys: STAFFTHRUST }, effects: { pierce: 0.42, hit: { time: 0.43, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
+  cast: { duration: 900, keys: CAST, event: { time: 0.5, at: 'hand.L' }, staff: { keys: STAFFCAST, event: { time: 0.59, at: 'weapon', along: 1 } } },
   // seen from the left front, a blade that crosses the body points to the camera: there the guard is upright
-  parry: { duration: 660, keys: guard([62, 8, 56, 0], 46), by: { yaws: [270, 315], keys: guard([62, 4, 60, 0], 10) }, event: { time: 0.33, at: 'weapon' }, staff: { keys: STAFFGUARD }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
+  parry: { duration: 660, keys: guard([62, 8, 56, 0], 46), by: { yaws: [270, 315], keys: guard([62, 4, 60, 0], 10) }, event: { time: 0.33, at: 'weapon', along: 0.45 }, staff: { keys: STAFFGUARD }, effects: { hit: { time: 0.33, at: 0.45, size: 0.55, sparks: 20, tilt: 30 } } },
   block: { duration: 720, keys: BLOCK, event: { time: 0.4, at: 'shield' }, staff: { keys: STAFFBLOCK }, effects: { hit: { time: 0.4, on: 'shield', size: 0.55, sparks: 16, tilt: 90 } } },
   hurt: { duration: 560, keys: HURT, staff: { keys: STAFFHURT } },
   die: { duration: 1350, keys: DIE, staff: { keys: STAFFDIE }, rest: { blade: null, footL: null, footR: null, root: [0, 0, 0], hips: [0, 0, 0], spine: [5, -14, 0], head: [-2, 12, 0] }, effects: { fall: 0.755 } },
@@ -282,11 +284,24 @@ function swing(at, def) {
 function motion(def, name) {
   const fail = (m) => { throw new Error('Animation ' + name + ': ' + m); };
   if (!def || (typeof def.pose !== 'function' && (!Array.isArray(def.keys) || !def.keys.length))) fail('needs pose: (t) => pose, or keys: [[time, pose], ...]');
-  if (!(def.duration > 0)) fail('duration must be a number of milliseconds, more than 0');
+  if (!(def.duration > 0 && def.duration < Infinity)) fail('duration must be a number of milliseconds, more than 0');
   for (const e of [def.event, def.staff && def.staff.event]) if (e && !(e.time >= 0 && e.time <= 1 && ['weapon', 'shield', 'hand.L', 'hand.R'].includes(e.at))) fail('event needs time from 0 to 1 and at: weapon, shield, hand.L or hand.R');
+  for (const e of [def.event, def.staff && def.staff.event]) if (e && e.along != null && !(e.along >= 0 && e.along <= 1.5)) fail('event: along must be from 0 (the hand) to 1 (the point of the weapon)');
   const own = def.staff && def.staff.keys, known = new Map(), staffKeys = (yaw) => { if (typeof own !== 'function') return own; const k = same(yaw); if (!known.has(k)) known.set(k, own(k)); return known.get(k); };
+  const check = (p, where) => {
+    if (!p || typeof p !== 'object' || Array.isArray(p)) fail(where + ' needs a pose, like { armR: [40, 10, 60, 0] }');
+    for (const [k, v] of Object.entries(p)) {
+      const n = SIZES[k]; if (n === undefined) fail(where + ': unknown part ' + k + ' (have ' + Object.keys(SIZES).join(', ') + ')');
+      if (v == null && n) continue; // as in the pose at rest
+      const list = n ? v : [v]; if (!Array.isArray(list) || (n && list.length !== n && !(n > 4 && list.length === 4)) || !list.every(Number.isFinite)) fail(where + ': ' + k + ' needs ' + (n ? n + ' numbers' : 'a number'));
+      if (k === 'stretch' && !(v >= 0.3 && v <= 3)) fail(where + ': stretch must be from 0.3 to 3');
+    }
+    return p;
+  };
   const ordered = (keys) => keys.every((k, i) => Array.isArray(k) && k[0] >= 0 && k[0] <= 1 && (!i || k[0] > keys[i - 1][0]));
   if ((def.keys && !ordered(def.keys)) || (Array.isArray(staffKeys(0)) && !ordered(staffKeys(0)))) fail('the times of the keys must grow from 0 to 1');
+  for (const [what, keys] of [['key', def.keys], ['staff key', staffKeys(0)], ['by key', def.by && def.by.keys]]) for (const k of Array.isArray(keys) ? keys : []) check(k[1], what + ' ' + k[0]);
+  if (def.rest) check(def.rest, 'rest'); if (typeof def.pose === 'function') check(def.pose(0, 0, {}), 'pose');
   // a movement that turns the hand does not say where the weapon points
   const hand = def.keys && def.keys.some((k) => k[1].handR) && !def.keys.some((k) => k[1].blade), rest = Object.assign({}, STAND, hand ? { blade: null } : {}, def.rest);
   const raw = (t, yaw, has) => {
@@ -295,9 +310,9 @@ function motion(def, name) {
     return turn.poseAt(h.staff && own ? staffKeys(yaw) : def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, t, def.loop, base);
   };
   let cape = def.cape, hair = def.hair;
-  const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } p.grip = [has && has.weapon ? 1 : 0, has && has.staff && p.hold && p.left ? p.left[0] : 0]; if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };
+  const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } p.grip = [has && has.weapon ? 1 : 0, has && has.staff && p.hold && p.left ? p.left[0] : 0, has && has.staff ? 1 : 0]; if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };
   /** Number of frames and their times for a wanted speed. */
-  const frames = (fps) => { const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))); return { count: n, ms: Math.round(def.duration / n), times: Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1))) }; };
+  const frames = (fps) => { const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))); return { count: n, ms: Math.max(1, Math.round(def.duration / n)), times: Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1))) }; };
   if (def.staff && !(Array.isArray(staffKeys(0)) && staffKeys(0).length)) fail('staff needs keys: [[time, pose], ...]');
   return { name, duration: def.duration, loop: !!def.loop, hold: def.hold || 0, effects: def.effects || null, event: def.event || null, way: def.way || 0, staff: def.staff || null, at, frames };
 }

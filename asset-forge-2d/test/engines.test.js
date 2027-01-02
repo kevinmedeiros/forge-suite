@@ -52,6 +52,21 @@ test('the Phaser reader shows an effect', () => {
   e.advance(orb.ms * (orb.frames + 2.5)); assert.equal(e.list[0].key, 'orb/orb.png'); assert.equal(e.list[0].frame, 2, 'an effect that repeats');
 });
 
+test('the Phaser reader refuses a wrong name, and a blow in the first picture is heard too', () => {
+  const quick = figure.create({ height: 32, body: sheet({ height: 400 }), motions: { slap: { duration: 300, keys: [[0, { armL: [90, 0, 0, 0] }], [1, {}]], event: { time: 0, at: 'hand.L' } } } }), { manifest } = quick.render({ name: 'hero', animations: ['idle', 'slap'], directions: ['s'], fps: 10 });
+  const s = new ForgeSprite(scene({ hero: manifest }), 0, 0, 'hero'), log = []; s.on('hit', () => log.push(s.frame));
+  assert.equal(manifest.animations.slap.event.frame, 0); s.play('slap', 's'); assert.deepEqual(log, [0]); for (let i = 0; i < 60; i++) s.advance(20); assert.deepEqual(log, [0], 'one time for each blow');
+  assert.throws(() => s.play('jump'), /hero has no animation "jump"/); assert.throws(() => s.play('idle', 'n'), /hero has no direction "n"/);
+});
+
+test('a set without a helmet takes off the helmet of another set, and pieces of another size are refused', () => {
+  const c = figure.create({ height: 32, body: sheet({ height: 400 }), sets: { steel: sheet({ height: 400, colors: STEEL }) } }), o = { animations: ['idle'], directions: ['s'], fps: 4, icons: 0 }, all = c.layers(o).manifest, S = Object.assign(scene({ hero: all }), { textures: { exists: () => true } });
+  const s = new ForgeSprite(S, 0, 0, 'hero'); s.equip('steel'); assert.equal(s.worn.head, 'head_steel');
+  for (const id of Object.keys(s.layers)) if (/_steel$/.test(id) && !/^head/.test(id)) s.layers[id.replace('steel', 'rags')] = Object.assign({}, s.layers[id], { piece: 'rags' });
+  s.equip('rags'); assert.equal(s.worn.head, 'head_body'); assert.equal(s.worn.chest, 'chest_rags');
+  const big = figure.create({ height: 40, body: sheet({ height: 400 }), sets: { steel: sheet({ height: 400, colors: STEEL }) } }).layers(o).manifest; S.cache.json.get = (k) => ({ hero: all, big })[k]; assert.throws(() => s.addPieces('big'), /big does not fit hero/);
+});
+
 test('equipment is changed in the middle of a movement with the Phaser reader', () => {
   const body = sheet({ height: 400 }), steel = sheet({ height: 400, colors: STEEL }), items = { wall: { kind: 'shield', image: shield() }, sword: { kind: 'weapon', image: objects(), index: 0 }, staff: { kind: 'weapon', image: objects(), index: 0, length: 0.95 } };
   const c = figure.create({ height: 40, body, sets: { steel }, items }), o = { animations: ['walk', 'attack'], directions: ['s', 'n'], fps: 4, icons: 24 }, first = c.layers(Object.assign({ sets: [], items: ['sword', 'staff'] }, o)).manifest, later = c.layers(Object.assign({ body: false, sets: ['steel'], items: ['wall'] }, o)).manifest;

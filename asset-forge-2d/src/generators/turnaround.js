@@ -404,8 +404,8 @@ function between(a, b, w) {
   return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
 }
 
-/** How far a wrist goes, in degrees: twist = the forearm turns, to each side; down, up = the hand leans to the little finger and to the thumb; slant = a handle can also lie this much across the palm; bend = to the palm or to its back. */
-const WRIST = { twist: 80, down: 36, up: 20, slant: 22, bend: 20 };
+/** How far a wrist goes, in degrees: twist = the forearm turns, to each side; down, up = the hand leans to the little finger and to the thumb; slant = a handle can also lie this much across the palm; bend = to the palm or to its back with something in the hand, and flex with nothing in it. */
+const WRIST = { twist: 80, down: 36, up: 20, slant: 22, bend: 20, flex: 60 };
 /** The same number while it is small, and never more than the limit: it slows down softly before it. */
 const upTo = (v, most) => { const k = most * 0.75, l = Math.abs(v); return l <= k ? v : Math.sign(v) * (k + (most - k) * (1 - Math.exp((k - l) / (most - k)))); };
 /**
@@ -424,7 +424,7 @@ function grasp(R, d) {
 
 /** The hand around a handle that has its own place, as a long weapon: a part of the lean is of the wrist, and the other one is the handle that lies across the palm. f: direction of the forearm. */
 function around(f, d) {
-  const side = across(d, f), lean = Math.asin(clamp(dot(d, f), -1, 1)), most = lean > 0 ? WRIST.down : WRIST.up, own = (lean * most) / (most + WRIST.slant), z = far3(side.map((v) => v * Math.cos(own)), f, Math.sin(own)), x = cross(side, f), y = cross(z, x);
+  const side = across(d, f), lean = Math.asin(clamp(dot(d, f), -1, 1)), most = lean > 0 ? WRIST.down : WRIST.up, limit = (most * Math.PI) / 180, own = clamp((lean * most) / (most + WRIST.slant), -limit, limit), z = far3(side.map((v) => v * Math.cos(own)), f, Math.sin(own)), x = cross(side, f), y = cross(z, x);
   return [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
 }
 /** How hard a wrist works to hold a handle which points to d, on a forearm with the directions R: 0 = at rest. */
@@ -547,7 +547,7 @@ function posed(rig, pose) {
     // the shoulder goes up with a raised arm
     const up = smooth(50, 170, Math.hypot(arm[0], arm[1]));
     const R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
-    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el)), own = (R) => { const H = mul(R, euler([h[0], side * h[1], side * h[2]])); return h[0] || h[1] ? mul(grasp(R, [H[2], H[5], H[8]]).hand, rotZ(side * h[2])) : H; }; // the wrist as the pose says it
+    const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el)), own = (R) => { const H = mul(R, euler([h[0], side * h[1], side * h[2]])); return h[0] || h[1] || h[2] ? mul(grasp(R, [H[2], H[5], H[8]]).hand, rotZ(clamp(side * h[2], -WRIST.flex, WRIST.flex))) : H; }; // the wrist as the pose says it
     const R2 = mul(R1, rotX(-arm[2])), holds = staff ? (S === 'R' ? 1 : clamp(p.left[0], 0, 1)) : 0;
     if (holds) {
       // the arm goes to the weapon: the hand closes around it, and goes on in the direction of the forearm as far as the weapon lets it
@@ -585,9 +585,16 @@ function posed(rig, pose) {
   return out;
 }
 
-/** How far the weapon of a pose ends from where its blade says, in degrees: 0 = the wrist gets there. A long weapon has a place of its own, and the arms go to it. */
+/**
+ * How far the weapon of a pose ends from where its blade says, in degrees: 0 = the wrist gets there. A long weapon has a place of its own, and the arms go
+ * to it: there it is how much more than a person the right wrist would have to turn or lean.
+ */
 function missed(rig, pose) {
-  const p = Object.assign({}, REST, pose); if (!p.blade || p.hold) return 0;
+  const p = Object.assign({}, REST, pose); if (!p.blade) return 0;
+  if (p.hold) {
+    const b = posed(rig, p), R = b[B['fore.R']].R, t = b[B.tool].R, d = [t[2], t[5], t[8]], dx = dot(d, [R[0], R[3], R[6]]), dz = dot(d, [R[2], R[5], R[8]]), deg = 180 / Math.PI, lean = Math.asin(clamp(-dot(d, [R[1], R[4], R[7]]), -1, 1)) * deg;
+    return Math.max(0, lean - WRIST.down - WRIST.slant, -lean - WRIST.up - WRIST.slant, (Math.abs(Math.atan2(dx, dz)) * deg - WRIST.twist) * smooth(0.2, 0.5, Math.hypot(dx, dz)));
+  }
   const M = posed(rig, p)[B.tool].R, d = apply(mul(rotX(p.pitch), mul(rotY(p.blade[1]), rotX(-p.blade[0]))), [0, 0, 1]);
   return (Math.acos(clamp(dot(d, [M[2], M[5], M[8]]), -1, 1)) * 180) / Math.PI;
 }
@@ -808,7 +815,9 @@ function boxOf(placed, size) {
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
   for (const p of pts) for (let k = 0; k < p.length; k += 3) { const x = M[0] * p[k] + M[1] * p[k + 1] + M[2] * p[k + 2], y = M[3] * p[k] + M[4] * p[k + 1] + M[5] * p[k + 2]; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
   const fit = (v) => clamp(Math.round(v), 0, size - 1);
-  return [fit(view.x + x0 * view.scale - 2), fit(view.y - y1 * view.scale - 2), fit(view.x + x1 * view.scale + 2), fit(view.y - y0 * view.scale + 2)];
+  const box = [fit(view.x + x0 * view.scale - 2), fit(view.y - y1 * view.scale - 2), fit(view.x + x1 * view.scale + 2), fit(view.y - y0 * view.scale + 2)];
+  box.cut = view.x + x0 * view.scale < 1 || view.y - y1 * view.scale < 1 || view.x + x1 * view.scale > size - 2 || view.y - y0 * view.scale > size - 2; // something is outside
+  return box;
 }
 
 /**
@@ -862,7 +871,7 @@ function frame(parts, o) {
     if (P) { m = 0; for (let j = 0; j < ss; j++) for (let i = 0; i < ss; i++) { const k = (y * ss + j) * W + x * ss + i, id = buf.id[k]; if (id >= 0 && parts[id].group === best) list[m++] = P.of(buf.rgb[k * 3], buf.rgb[k * 3 + 1], buf.rgb[k * 3 + 2]); } const c = P.colors[P.vote(list, m)]; R = c[0] * m; G = c[1] * m; L = c[2] * m; }
     rgb[q * 3] = R / m; rgb[q * 3 + 1] = G / m; rgb[q * 3 + 2] = L / m; group[q] = best; depth[q] = z / m;
   }
-  if (soft) return { group, owner, depth, exact: null, box, size, bones, point, soft: buf, turn: buf.turn, parts };
+  if (soft) return { cut: box.cut, group, owner, depth, exact: null, box, size, bones, point, soft: buf, turn: buf.turn, parts };
   let exact = null;
   parts.forEach((p, id) => {
     const S = stamps[id];
@@ -880,7 +889,7 @@ function frame(parts, o) {
   // one or two pixels alone in the air are not a part of the drawing
   const beside = (q) => { let m = 0, last = -1; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const k = q + j * size + i, x = (q % size) + i; if ((i || j) && x >= 0 && x < size && k >= 0 && k < n && group[k] >= 0) { m++; last = k; } } return [m, last]; };
   for (let y = box[1]; y <= box[3]; y++) for (let x = box[0]; x <= box[2]; x++) { const q = y * size + x; if (group[q] < 0) continue; const [m, other] = beside(q); if (!m || (m === 1 && beside(other)[0] === 1)) { group[q] = owner[q] = -1; if (m) group[other] = owner[other] = -1; } }
-  return { rgb, group, owner, depth, exact, box, size, bones, point };
+  return { cut: box.cut, rgb, group, owner, depth, exact, box, size, bones, point };
 }
 
 /** Places around a sample, up to the distance r. */

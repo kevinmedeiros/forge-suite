@@ -44,7 +44,9 @@ function load(file) {
   const all = (o, fn) => Object.fromEntries(Object.entries(o || {}).map(([k, v]) => [k, fn(v, k)])), spec = { body: sheet(data.body, 'body'), sets: all(data.sets, (v, k) => sheet(v, 'sets.' + k)), items: all(data.items, (v, k) => Object.assign({}, v, { image: image(v && v.image, 'items.' + k) })) };
   if (data.diagonal) spec.diagonal = image(data.diagonal, 'diagonal');
   for (const k of ['height', 'look', 'sway', 'motions', 'views']) if (data[k] !== undefined) spec[k] = data[k];
-  const render = data.render === undefined ? (data.layers ? [] : [{}]) : [].concat(data.render), layers = data.layers ? [].concat(data.layers === true ? {} : data.layers) : [], names = render.map((r) => r.name || 'figure').concat(layers.map((l) => l.name || 'layers')), twice = names.find((n, i) => names.indexOf(n) !== i);
+  for (const k of ['render', 'layers']) for (const e of data[k] === undefined || typeof data[k] === 'boolean' ? [] : [].concat(data[k])) if (!e || typeof e !== 'object') throw new Error(path.basename(file) + ': ' + k + ' needs an object, like { "name": "hero" }, or a list of them');
+  if (Array.isArray(data.render) && !data.render.length && !data.layers) throw new Error(path.basename(file) + ': render is empty, so there is nothing to make');
+  const render = data.render === undefined || data.render === true ? (data.layers ? [] : [{}]) : [].concat(data.render), layers = data.layers ? [].concat(data.layers === true ? {} : data.layers) : [], names = render.map((r) => r.name || 'figure').concat(layers.map((l) => l.name || 'layers')), twice = names.find((n, i) => names.indexOf(n) !== i);
   if (twice) throw new Error(path.basename(file) + ': two entries of render or layers have the name "' + twice + '"');
   return { spec, render, layers, preview: data.preview !== false };
 }
@@ -82,7 +84,7 @@ const encode = (im) => png.encodePNG(im.width, im.height, im.data);
 /** Put the movements of one entry of the file together again: { files, manifest, warnings, notes }, as if they had been made in one call. */
 function join(parts) {
   const all = Object.assign({}, parts[0], { files: {}, warnings: [...new Set(parts.flatMap((r) => r.warnings))] }), m = all.manifest;
-  for (const r of parts) Object.assign(all.files, r.files);
+  for (const r of parts) for (const [name, im] of Object.entries(r.files)) { if (all.files[name]) throw new Error('Two movements give a picture with the name ' + name + ': change the name of one of them'); all.files[name] = im; }
   for (const r of parts.slice(1)) { Object.assign(m.animations, r.manifest.animations); for (const [id, l] of Object.entries(m.layers || {})) Object.assign(l.animations, r.manifest.layers[id].animations); }
   return all;
 }
@@ -90,7 +92,8 @@ function join(parts) {
 /** The entries of a file, in the order in which they are written: { kind: 'render' or 'layers', name, options }. */
 const entries = (job) => job.render.map((o) => ({ kind: 'render', name: o.name || 'figure', options: o })).concat(job.layers.map((o) => { const name = o.name || 'layers'; return { kind: 'layers', name, options: Object.assign({}, o, { name }) }; }));
 
-function writer(job, write, say) {
+function writer(job, save, say) {
+  const files = new Set(), write = (name, what) => { if (files.has(name)) throw new Error('Two entries of render or layers give a file with the name ' + name + ': change the "name" of one of them'); files.add(name); save(name, what); };
   const size = (r) => r.manifest.directions.length + ' direction(s), ' + Object.values(r.manifest.animations).reduce((n, a) => n + a.frames, 0) + ' frames in each', once = new Set();
   return (e, r) => {
     let pixels = 0;
@@ -116,12 +119,13 @@ async function buildAll(file, write, log, threads) {
   const job = load(file), say = log || (() => {}), list = entries(job), H = job.spec.height || (job.spec.look === 'pixel' ? 128 : 256);
   const about = list.reduce((n, { options: o, kind }) => n + (o.animations || { length: 14 }).length * (Array.isArray(o.directions) ? o.directions.length : o.directions || 8) * ((o.fps || 20) / 20) * (H / 128) ** 2 * (kind === 'layers' ? 3 : 1), 0);
   const cores = os.availableParallelism ? os.availableParallelism() : os.cpus().length, room = Math.max(1, Math.floor(os.freemem() / 7e8)), many = threads || (about < 24 ? 1 : Math.min(cores, room, 8));
-  if (many < 2) return build(file, write, log);
-  const { Worker } = require('worker_threads'), crew = Array.from({ length: many }, () => new Worker(path.join(__dirname, 'figurework.js'), { workerData: { file: path.resolve(file) } }));
+  const most = list.reduce((n, { options: o }) => n + (Array.isArray(o.animations) ? o.animations.length : Object.keys(figure.MOTIONS).length), 0), hands = Math.min(many, most); // no thread without work
+  if (hands < 2) return build(file, write, log);
+  const { Worker } = require('worker_threads'), crew = Array.from({ length: hands }, () => new Worker(path.join(__dirname, 'figurework.js'), { workerData: { file: path.resolve(file) } }));
   try {
     const char = figure.create(job.spec), save = writer(job, write, say); // the threads read the file at the same time
     tell(char, say);
-    const tasks = list.flatMap((e, n) => char.movements(e.options).map((name, i) => ({ n, i, kind: e.kind, options: Object.assign({}, e.options, { animations: [name] }, e.kind === 'layers' && i ? { icons: 0 } : {}) }))), done = list.map(() => []), left = list.map((_, n) => tasks.filter((t) => t.n === n).length);
+    const tasks = list.flatMap((e, n) => char.movements(e.options, e.kind === 'layers').map((name, i) => ({ n, i, kind: e.kind, options: Object.assign({}, e.options, { animations: [name] }, e.kind === 'layers' && i ? { icons: 0 } : {}) }))), done = list.map(() => []), left = list.map((_, n) => tasks.filter((t) => t.n === n).length);
     let next = 0, saved = 0;
     await new Promise((resolve, reject) => {
       const give = (w) => { if (next < tasks.length) { const id = next++; w.postMessage({ id, kind: tasks[id].kind, options: tasks[id].options }); } };

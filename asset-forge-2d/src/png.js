@@ -141,12 +141,15 @@ function decodePNG(buf) {
   }
   if (interlace) throw new Error('decodePNG: interlaced PNG not supported');
   const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[colorType];
+  if (!channels || (colorType === 3 && !palette)) throw new Error('decodePNG: ' + (channels ? 'the palette is missing' : 'unknown colour type ' + colorType));
   const bpp = Math.max(1, (channels * depth) >> 3);
   const stride = Math.ceil((width * channels * depth) / 8);
   const raw = zlib.inflateSync(Buffer.concat(idat));
+  if (raw.length < (stride + 1) * height) throw new Error('decodePNG: the picture is not complete');
   const out = Buffer.alloc(stride * height);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
+    if (filter > 4) throw new Error('decodePNG: unknown filter ' + filter + ' in the row ' + y);
     const row = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
     for (let x = 0; x < stride; x++) {
       const a = x >= bpp ? out[y * stride + x - bpp] : 0;
@@ -158,6 +161,9 @@ function decodePNG(buf) {
     }
   }
   const data = new Uint8ClampedArray(width * height * 4);
+  // without an alpha channel, one colour of the picture can be the transparent one
+  const full = (1 << Math.min(depth, 8)) - 1, clear = trns && (colorType === 0 || colorType === 2) && trns.length >= channels * 2 ? Array.from({ length: channels }, (_, i) => trns.readUInt16BE(i * 2)) : null;
+  const same = (y, x) => clear.every((v, ch) => { const k = y * stride + (x * channels + ch) * 2; return depth === 16 ? ((out[k] << 8) | out[k + 1]) === v : sample(y, x, ch) === Math.round(((v & full) * 255) / full); });
   const sample = (y, x, ch) => {
     if (depth === 8) return out[y * stride + x * channels + ch];
     if (depth === 16) return out[y * stride + (x * channels + ch) * 2];
@@ -170,8 +176,8 @@ function decodePNG(buf) {
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const i = (y * width + x) * 4;
     if (colorType === 6) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = sample(y, x, 3); }
-    else if (colorType === 2) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = 255; }
-    else if (colorType === 0) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = 255; }
+    else if (colorType === 2) { data[i] = sample(y, x, 0); data[i + 1] = sample(y, x, 1); data[i + 2] = sample(y, x, 2); data[i + 3] = clear && same(y, x) ? 0 : 255; }
+    else if (colorType === 0) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = clear && same(y, x) ? 0 : 255; }
     else if (colorType === 4) { const g = sample(y, x, 0); data[i] = data[i + 1] = data[i + 2] = g; data[i + 3] = sample(y, x, 1); }
     else if (colorType === 3) { const p = sample(y, x, 0); data[i] = palette[p * 3]; data[i + 1] = palette[p * 3 + 1]; data[i + 2] = palette[p * 3 + 2]; data[i + 3] = trns && p < trns.length ? trns[p] : 255; }
   }

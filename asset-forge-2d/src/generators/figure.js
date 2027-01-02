@@ -187,7 +187,7 @@ const cropped = (o) => { const [x0, y0, x1, y1] = o.box, w = x1 - x0, data = new
 function objectOf(spec, name, inks) {
   if (!spec || !spec.image || !spec.image.data) throw new Error('Item "' + name + '" needs an image on a flat green background');
   const r = reader.readLoose(spec.image, 'items'), img = T.cutout(spec.image), figs = r.figures;
-  if (r.problems.some((p) => p.code === 'background')) need(r, 'picture of the item "' + name + '"');
+  if (r.problems.length) need(r, 'picture of the item "' + name + '"');
   const f = spec.index == null ? figs.slice().sort((a, b) => b.area - a.area)[0] : figs[spec.index];
   if (!f) throw new Error('Item "' + name + '": the picture has ' + figs.length + ' object(s) on green' + (spec.index == null ? '' : ', there is no number ' + spec.index));
   const o = { full: T.unline(img, odd((f.y1 - f.y0) * 0.007)), box: [f.x0, f.y0, f.x1 + 1, f.y1 + 1] };
@@ -211,10 +211,14 @@ function weaponOf(spec, name, rig, inks) {
   const o = objectOf(spec, name, inks), b = o.box, tall = b[3] - b[1], J = rig.hand, length = spec.length || 0.57, staff = spec.staff == null ? length >= 0.8 : !!spec.staff;
   let guard = 0.78, wide = 0;
   for (let t = 0.5; t < 0.95; t += 0.004) { const q = T.runs(o.full, Math.round(lerp(b[1], b[3], t)), b[0], b[2]), w = q.length ? q[q.length - 1][1] - q[0][0] : 0; if (w > wide) { wide = w; guard = t; } }
-  const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - (staff ? 1 : guard)) * length];
-  const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || (staff ? 1.5 : 1)), (a, t, d) => [at[0] + d, at[1] + a * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'tool'), group: GROUP.weapon, bone: 'tool', hangs: true }));
+  const grip = spec.grip == null ? lerp(guard, 1, 0.36) : spec.grip, s = length / tall, mid = (b[0] + b[2]) / 2;
+  // the hand holds the handle, which is not always in the middle of the picture: an axe has its head at one side. Of several runs in a row, the handle is the one nearest to the middle
+  const held = []; for (let t = grip - 0.03; t <= grip + 0.03; t += 0.01) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; if (q.length) held.push(q.reduce((a, e) => (Math.abs(e[0] + e[1] - 2 * mid) < Math.abs(a[0] + a[1] - 2 * mid) ? e : a))); }
+  const offset = held.length ? median(held.map((e) => (e[0] + e[1]) / 2)) - mid : 0, off = Math.abs(offset) * s > 0.004 ? offset : 0;
+  const at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - (staff ? 1 : guard)) * length];
+  const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || (staff ? 1.5 : 1)), (a, t, d) => [at[0] + d, at[1] + (a - off) * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'tool'), group: GROUP.weapon, bone: 'tool', hangs: true }));
   // how thick the handle is where the hand is, to close the fingers around it
-  let handle = 0, rows = 0, full = 0; for (let t = grip - 0.02 / length; t <= grip + 0.02 / length; t += 0.008 / length) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; rows++; if (q.length) { full++; handle = Math.max(handle, ((q[q.length - 1][1] - q[0][0]) / 2) * s * 1.08); } }
+  let handle = 0, rows = 0, full = 0; for (let t = grip - 0.02 / length; t <= grip + 0.02 / length; t += 0.008 / length) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; rows++; if (q.length) { full++; const e = q.reduce((a, v) => (Math.abs(v[0] + v[1] - 2 * (mid + offset)) < Math.abs(a[0] + a[1] - 2 * (mid + offset)) ? v : a)); handle = Math.max(handle, ((e[1] - e[0]) / 2) * s * 1.08); } }
   return { kind: 'weapon', object: o, build, tip, heel, length, staff, grips: full / rows, handle: Math.max(handle, 0.011 * (spec.thick || (staff ? 1.5 : 1))), below: (1 - grip) * length };
 }
 
@@ -403,7 +407,8 @@ function create(spec) {
       // what is above the neck and hangs together with the head; a shoulder plate beside it stays with the armour
       const W = f.img.width, x0 = Math.max(0, f.box.x0 - 2), x1 = Math.min(W - 1, f.box.x1 + 2), y0 = Math.max(0, f.box.y0 - 2), w = x1 - x0 + 1, h = f.cut - y0 + 1, mask = new Uint8Array(w * h), d = f.img.data, stack = [], solid = (x, y) => d[((y + y0) * W + x + x0) * 4 + 3] >= 128;
       const add = (x, y) => { if (x >= 0 && y >= 0 && x < w && y < h && !mask[y * w + x] && solid(x, y)) { mask[y * w + x] = 1; stack.push(y * w + x); } };
-      for (let y = Math.round(h * 0.45); y < h - 3; y++) add(Math.round(f.x) - x0, y);
+      for (let y = Math.round(h * 0.45); y < h - 3; y++) { const c = Math.round(f.x) - x0; let k = 0; while (k < w * 0.25 && !solid(clamp(c + k, 0, w - 1), y) && !solid(clamp(c - k, 0, w - 1), y)) k++; add(c + k, y); add(c - k, y); } // the nearest place that is drawn
+      if (!stack.length) throw new Error('The sheet "' + g.name + '" has no head above the neck in one of its views: check it with check-sheet');
       while (stack.length) { const q = stack.pop(), x = q % w, y = (q - x) / w; add(x - 1, y); add(x + 1, y); add(x, y - 1); add(x, y + 1); }
       let a = w, b = 0; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (mask[y * w + x]) { if (x < a) a = x; if (x > b) b = x; }
       f.region = [a + x0, y0, b + x0, f.hang ? f.hang.bottom : f.cut]; f.inside = (x, y) => (y > f.cut ? !!f.hang && f.hang.has(x, y) : x >= x0 && x <= x1 && y >= y0 && mask[(y - y0) * w + x - x0] === 1);
@@ -476,11 +481,11 @@ function create(spec) {
     return { mesh: T.attach(rig, T.tube(o), g.robe && kind === 'torso' ? 'robe' : kind), group: GROUP[kind], bone: BONE[kind] };
   };
   // what a hand can close around: the right one any weapon, the left one a staff
-  const HANDLE = { R: Math.max(0, ...Object.values(items).map((e) => e.handle || 0)), L: Math.max(0, ...Object.values(items).map((e) => (e.staff && e.handle) || 0)) };
+  const thickest = (staff) => Math.max(0, ...Object.values(items).filter((e) => e.kind === 'weapon' && e.staff === staff).map((e) => e.handle)), HANDLES = { weapon: thickest(false), staff: thickest(true) };
   /** The colours of the drawn hand: its back, its fingers and their ends, which a glove can leave bare. Each one: [line, shadow, middle, light]. */
-  const inksOf = (g) => {
+  const inksOf = (g, S) => {
     small(g); const d = g.full.data, W = g.full.width, flesh = (c) => { const t = tone(c[0], c[1], c[2]); return Math.hypot(t[0] - st[0], t[1] - st[1]) < 0.085; };
-    const band = (a, b) => { const all = []; for (const S of ['L', 'R']) for (const arm of [g.front.arm(S, 0), g.back.arm(S, 0), g.armSide(S)]) for (let y = Math.round(lerp(g.r.wrist, g.r.hand, a)); y <= lerp(g.r.wrist, g.r.hand, b); y++) { const e = arm(y); for (let x = Math.ceil(lerp(e[0], e[1], 0.12)); x <= lerp(e[0], e[1], 0.88); x++) { const i = (y * W + x) * 4; if (d[i + 3] >= 128) all.push([d[i], d[i + 1], d[i + 2], d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11]); } } return all; };
+    const band = (a, b) => { const all = []; for (const arm of [g.front.arm(S, 0), g.back.arm(S, 0), g.armSide(S)]) for (let y = Math.round(lerp(g.r.wrist, g.r.hand, a)); y <= lerp(g.r.wrist, g.r.hand, b); y++) { const e = arm(y); for (let x = Math.ceil(lerp(e[0], e[1], 0.12)); x <= lerp(e[0], e[1], 0.88); x++) { const i = (y * W + x) * 4; if (d[i + 3] >= 128) all.push([d[i], d[i + 1], d[i + 2], d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11]); } } return all; };
     const sum = (c) => c[0] + c[1] + c[2], inks = (l) => {
       if (!l.length) return [[40, 30, 30], [120, 90, 80], [170, 130, 110], [200, 160, 140]];
       // the hue that most of it has: a strap or a gold edge is not the colour of the hand
@@ -505,7 +510,7 @@ function create(spec) {
     if (!radius) { const more = clamp(rig.hand[1] - base.ty(base.r.hand) - hands.shape(o).out, 0, 0.014 * u); o.at[0] += (more * (o.at[0] - o.wrist[0])) / (J[1] - rig.hand[1]); o.at[1] -= more; } // an empty fist ends where the drawn hand ends
     return o;
   };
-  const fistOf = (g, S, radius) => hands.fist(Object.assign(handOf(g, S, radius), { inks: once('inks:' + g.name, () => inksOf(g)), flat: LOOK.flat, pixels: HEIGHT, fine: Math.max(2, Math.ceil(HEIGHT / 100)) }));
+  const fistOf = (g, S, radius) => hands.fist(Object.assign(handOf(g, S, radius), { inks: once('inks:' + g.name + S, () => inksOf(g, S)), flat: LOOK.flat, pixels: HEIGHT, fine: Math.max(2, Math.ceil(HEIGHT / 100)) }));
   const LR = ['L', 'R'], bare = (g) => g === base, built = new Map(), once = (key, fn) => { let v = built.get(key); if (!v) built.set(key, (v = fn())); return v; };
   // can the hand close around each weapon? It is better to know it before the pictures are made
   for (const [name, e] of Object.entries(items)) {
@@ -524,11 +529,12 @@ function create(spec) {
       if (!bare(g) && end < g.cut.gloves - 0.004) for (const S of LR) out.push(make(base, 'arm.' + S, { from: end - 0.006, to: g.cut.gloves }));
       return out;
     },
-    gloves: (g, end) => LR.flatMap((S) => {
-      const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), joint = T.B['hand.' + S], closed = (pose) => !!HANDLE[S] && !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > 0.5;
+    gloves: (g, end, held) => LR.flatMap((S) => {
+      const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), joint = T.B['hand.' + S], closed = (pose) => !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > (S === 'R' ? 0.5 : 0.95) /* the left one closes when it is there */, kindOf = (pose) => (pose.grip[2] ? 'staff' : 'weapon');
       arm.mesh.bone.forEach((b, i, all) => { if (b === joint) all[i] = T.B['fore.' + S]; }); // the cuff stays on the arm when the wrist bends: the hand has its own shape
       const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, (name === 'palm' ? 'hand.' : 'grip.') + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
-      return [arm, ...fist(0, (pose) => !closed(pose)), ...(HANDLE[S] ? fist(HANDLE[S], closed) : [])];
+      const kinds = (S === 'R' ? ['weapon', 'staff'] : ['staff']).filter((k) => held[k]); // around a sword and around a staff: each one as thick as it is
+      return [arm, ...fist(0, (pose) => !closed(pose) || !kinds.includes(kindOf(pose))), ...kinds.flatMap((k) => fist(held[k], (pose) => closed(pose) && kindOf(pose) === k))];
     }),
     legs: (g, end) => {
       if (g.robe && !base.robe) g = base; // the drawing does not show these legs: the body has them
@@ -553,17 +559,17 @@ function create(spec) {
     const chest = sheetOf(want.chest), gloves = sheetOf(want.gloves), legs = sheetOf(want.legs), boots = sheetOf(want.boots);
     const glove = bare(gloves) ? (bare(chest) ? wrist : chest.cut.gloves) : gloves.cut.gloves, boot = bare(boots) ? (bare(legs) ? low * 2.2 : legs.cut.boots) : boots.cut.boots;
     const ends = { chest: glove, gloves: glove, legs: boot, boots: boot };
-    for (const k of SLOTS) out[k] = once(k + ':' + want[k] + ':' + (ends[k] || 0).toFixed(4), () => parts[k](sheetOf(want[k]), ends[k]));
+    const used = ((o && o.items) || []).map((n) => [n, pick(items, n, 'item')]), hip = used.filter((e) => e[1].kind === 'hip').map((e) => e[1]), [w, sh] = ['weapon', 'shield'].map((kind) => { const all = used.filter((e) => e[1].kind === kind); if (all.length > 1) throw new Error('An outfit has room for one ' + kind + ', and here are ' + all.map((e) => e[0]).join(' and ')); return all[0]; });
+    const held = w ? { [w[1].staff ? 'staff' : 'weapon']: w[1].handle } : HANDLES;
+    for (const k of SLOTS) out[k] = once(k + ':' + want[k] + ':' + (ends[k] || 0).toFixed(4) + (k === 'gloves' ? JSON.stringify(held) : ''), () => parts[k](sheetOf(want[k]), ends[k], held));
     if (chest.robe) for (const k of ['legs', 'boots']) out[k] = once(k + ':under:' + want[k] + ':' + ends[k].toFixed(4), () => out[k].map(under));
-    const used = ((o && o.items) || []).map((n) => [n, pick(items, n, 'item')]), hip = used.filter((e) => e[1].kind === 'hip').map((e) => e[1]);
     for (const [n, e] of used) out['item:' + n] = once('item:' + n + ':' + hip.length, () => e.build(HEIGHT, { hip }));
-    const w = used.find((e) => e[1].kind === 'weapon'), sh = used.find((e) => e[1].kind === 'shield');
     const inked = LOOK.flat ? once('tones:' + JSON.stringify(want) + used.map((e) => e[0]), () => T.tones([...new Map(SLOTS.map((k) => (small(sheetOf(want[k])), sheetOf(want[k]).tones)).concat(used.map((e) => e[1].object.tones)).flatMap((t) => t.colors).map((c) => [c.join(), c])).values()])) : null;
     return { slots: out, parts: Object.values(out).flat(), girth: w && w[1].staff ? once('girth:' + want.chest + ':' + want.legs, () => T.girth(rig, out.chest.slice(0, 1).map((q) => q.mesh), out.legs.map((q) => q.mesh))) : null, wide: once('wide:' + want.chest, () => wideOf([want.chest])), weapon: w ? w[1] : null, shield: sh ? sh[1] : null, tones: inked };
   };
 
   // room for the longest weapon in any direction; the sheets are cut to what is really used
-  const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = 2 * Math.ceil((HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.27 + 0.8 * reach)) / 2) /* even: the anchor is a whole pixel */, GROUND = Math.round(HEIGHT * ABOVE);
+  const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = 2 * Math.ceil((HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.74 + 0.94 * reach)) / 2) /* even: the anchor is a whole pixel */, GROUND = Math.round(HEIGHT * ABOVE);
   const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
   // the body without equipment says how high the ground is, so that a figure and its separate layers always lie in the same place
   const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
@@ -585,18 +591,36 @@ function create(spec) {
   const wideOf = (names) => Math.max(...names.map((n) => { const g = sheetOf(n); if (!g.robe) return rig.joints.ankle[0] * 0.7 + 0.045; const e = g.front.torso(0)(g.py(g.hem + 0.02)); return (e[1] - e[0]) / 2 / g.H; })) / (rig.stride || 1);
   /** What the figure holds: some movements are different with a weapon or a shield. */
   const hasOf = (d) => ({ weapon: !!d.weapon, shield: !!d.shield, staff: !!d.weapon && d.weapon.staff && d.weapon.below, girth: d.girth, wide: d.wide });
+  /** The names of the files are made of these names: two of them must never give the same file. */
+  const names1 = [...Object.keys(spec.motions || {}), ...Object.keys(spec.sets || {}), ...Object.keys(items)], odd1 = names1.find((n) => !n || /[\\/:*?"<>|@+\u0000-\u001f]/.test(n));
+  if (odd1 !== undefined) throw new Error('The name "' + odd1 + '" cannot be a part of the name of a file: use letters, numbers, "-" and "_"');
+  if (names1.some((n) => n.includes('_'))) {
+    const files = new Map(), ids = ['', ...Object.keys(sheets).flatMap((n) => SLOTS.map((k) => k + '_' + n + '_')), ...Object.keys(items).map((n) => 'item_' + n + '_')], pages = ['', ...Array.from({ length: 8 }, (_, i) => '_p' + (i + 2))];
+    for (const id of ids) for (const a of Object.keys(Object.assign({}, motions.MOTIONS, spec.motions))) for (const k of ['', '_weapon', '_shield', '_staff', '_weapon_shield', '_staff_shield']) for (const e of ['', '_fx', '_over']) for (const n of pages) {
+      const file = id + a + k + e + n, old = files.get(file);
+      if (old) { const [x, y] = old[1] === a ? [old[0], id].map((v) => v.slice(0, -1)) : [old[1], a]; throw new Error('The names "' + x + '" and "' + y + '" give two pictures the same file name, ' + file + '.png: change one of them'); }
+      files.set(file, [id, a]);
+    }
+  }
   const table = Object.assign({}, motions.MOTIONS, spec.motions), moves = {}, move = (n) => moves[n] || (moves[n] = motions.motion(pick(table, n, 'animation'), n));
   // a movement of one's own can ask for what a wrist cannot do: the forge keeps the wrist whole, and says where
-  if (Object.values(items).some((e) => e.kind === 'weapon' && !e.staff)) for (const n of Object.keys(spec.motions || {})) {
-    const m = move(n); let worst = 0, when = 0;
-    for (let i = 0; i <= 40; i++) { const a = T.missed(rig, m.at(i / 40, 0, { weapon: true })); if (a > worst + 0.5) { worst = a; when = i / 40; } }
+  const held1 = Object.entries(items).filter((e) => e[1].kind === 'weapon' && !e[1].staff), moment = (def) => [...new Set([].concat(...[def.keys, def.by && def.by.keys].map((l) => (l || []).map((k) => k[0])), Array.from({ length: 61 }, (_, i) => i / 60)))].sort((a, b) => a - b);
+  if (held1.length) for (const [n, def] of Object.entries(spec.motions || {})) {
+    const m = move(n), times = moment(def); let worst = 0, when = 0;
+    for (const yaw of [0].concat((def.by && def.by.yaws) || [])) for (const t of times) { const a = T.missed(rig, m.at(t, yaw, { weapon: true })); if (a > worst + 0.5) { worst = a; when = t; } }
     if (worst > 15) (notes.motions = notes.motions || []).push({ level: 'warning', code: 'wrist', motion: n, text: 'at ' + when.toFixed(2) + ' the blade points where no wrist can turn it, so it stays ' + Math.round(worst) + ' degrees away.', fix: 'Move the arm with "armR" so that the forearm follows the blade, or change "blade".' });
+  }
+  // on the way, a blade is carried and not dragged
+  for (const [name, e] of held1) for (const n of Object.keys(table)) {
+    const m = move(n); if (!m.way) continue;
+    const least = Math.min(...Array.from({ length: 24 }, (_, i) => { const p = m.at(i / 24, 0, { weapon: true }), b = T.posed(rig, p)[T.B.tool]; return p.footL || p.footR ? T.add(T.apply(b.M, e.tip), b.T)[1] + (p.y || 0) : 1; }));
+    if (least < 0.02) (notes.items = notes.items || []).push({ level: 'warning', code: 'ground', item: name, text: 'Its point goes along the ground in the movement "' + n + '".', fix: 'Use a smaller "length"' + (own(spec.motions || {}, n) ? ', or raise the point with "blade" in this movement.' : ', or say "staff": true for a long weapon that is carried upright.') });
   }
 
   /** One picture: { outfit, animation, time: 0 to 1, direction, view } */
   const still = (o) => {
     const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), d = dress(s.outfit), a = move(s.animation), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'), pitch = camera(s.view), style = look(s);
-    const pose = s.pose ? Object.assign({ grip: [d.weapon ? 1 : 0, 0] }, motions.whole(s.pose)) : a.at(s.time, yaw, hasOf(d));
+    const pose = s.pose ? Object.assign({ grip: [d.weapon ? 1 : 0, 0, d.weapon && d.weapon.staff ? 1 : 0] }, motions.whole(s.pose)) : a.at(s.time, yaw, hasOf(d));
     const pal = paletteOf(d, pitch, style);
     return canvasOf(done(shoot(d, pose, yaw, pitch), style, pal));
   };
@@ -673,8 +697,8 @@ function create(spec) {
       const count = dirs[0].frames.length, b = [SIZE, SIZE, -1, -1];
       for (const e of dirs) for (const c of e.frames) if (c) { b[0] = Math.min(b[0], c.x); b[1] = Math.min(b[1], c.y); b[2] = Math.max(b[2], c.x + c.w - 1); b[3] = Math.max(b[3], c.y + c.h - 1); }
       if (b[2] < 0) continue;
-      if (b[0] <= 0 || b[1] <= 0 || b[2] >= SIZE - 1 || b[3] >= SIZE - 1) warnings.add('The animation "' + dirs[0].animation + '" leaves the space of the picture and was cut: use smaller values for root, or a shorter weapon.');
-      const big = (page, im) => { if (Math.max(im.width, im.height) > max) warnings.add(page + ' is ' + im.width + 'x' + im.height + ', more than ' + max + ' pixels: some devices cannot load it. Use a smaller height' + (p.s.pack ? '.' : ' or fps, or "pack": true.')); }, named = (n) => (n ? file.replace(/\.png$/, '_' + (n + 1) + '.png') : file);
+      if (p.cut.has(dirs[0].animation)) warnings.add('The animation "' + dirs[0].animation + '" leaves the space of the picture and was cut: use smaller values for root, or a shorter weapon.');
+      const big = (page, im) => { if (Math.max(im.width, im.height) > max) warnings.add(page + ' is ' + im.width + 'x' + im.height + ', more than ' + max + ' pixels: some devices cannot load it. Use a smaller height' + (p.s.pack ? '.' : ' or fps, or "pack": true.')); }, named = (n) => (n ? file.replace(/\.png$/, '_p' + (n + 1) + '.png') : file);
       if (p.s.pack) {
         const r = packed(dirs, pad, max), pages = r.pages.map((im, n) => { files[named(n)] = im; big(named(n), im); return named(n); });
         sheets.set(file, Object.assign({ file }, pages.length > 1 ? { pages } : {}, { rects: r.rects })); continue;
@@ -689,14 +713,24 @@ function create(spec) {
     }
     return { files, sheets, warnings: [...warnings] };
   };
-  /** The names of the movements that render() and layers() make with these options. */
-  const movements = (o) => (o && o.animations) || Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || Object.values(items).some((e) => e.kind === 'shield'));
+  /** The names of the movements that render() and layers() make with these options. A figure without a shield has no use for "block". */
+  const movements = (o, forLayers) => {
+    if (o && o.animations !== undefined) return list1(o.animations, 'animations');
+    const held = forLayers ? Object.values(items) : ((o && o.outfit && o.outfit.items) || []).map((n) => pick(items, n, 'item'));
+    return Object.keys(table).filter((n) => n !== 'block' || (spec.motions && spec.motions.block) || held.some((e) => e.kind === 'shield'));
+  };
+  /** A list of names, with something in it and without the same name twice. */
+  const list1 = (v, what) => {
+    if (!Array.isArray(v) || !v.length) throw new Error(what + ' needs a list with one name or more, like ["' + (what === 'animations' ? 'idle' : 's') + '"]');
+    const twice = v.find((n, i) => v.indexOf(n) !== i); if (twice !== undefined) throw new Error(what + ' has "' + twice + '" twice');
+    return v;
+  };
   const plan = (o, more) => {
     const s = Object.assign({ view: 'rpg', effects: true, fps: 20, padding: 1, maxSize: 4096 }, o), known = ['name', 'view', 'directions', 'animations', 'fps', 'style', 'padding', 'maxSize', 'pack'].concat(more), odd1 = Object.keys(o || {}).filter((k) => !known.includes(k));
     if (odd1.length) throw new Error('Unknown option: ' + odd1.join(', ') + ' (have ' + known.join(', ') + ')');
-    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? s.directions : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = movements(s);
+    const pitch = camera(s.view), dirs = Array.isArray(s.directions) ? list1(s.directions, 'directions') : pick(DIRECTIONS, s.directions == null ? (s.view === 'side' ? 2 : 8) : s.directions, 'number of directions'), names = movements(s, more.includes('sets'));
     if (!(s.fps >= 4 && s.fps <= 60)) throw new Error('fps must be from 4 to 60, got ' + s.fps);
-    return { s, pitch, dirs, yaws: dirs.map((d) => pick(YAW, d, 'direction')), anims: names.map((n) => Object.assign({}, move(n), move(n).frames(s.fps))), colors: Object.assign({ blade: 'steel', hit: 'ember', ground: 'dust' }, s.colors), style: look(s) };
+    return { s, pitch, dirs, cut: new Set() /* movements that leave the space of the picture */, yaws: dirs.map((d) => pick(YAW, d, 'direction')), anims: names.map((n) => Object.assign({}, move(n), move(n).frames(s.fps))), colors: Object.assign({ blade: 'steel', hit: 'ember', ground: 'dust' }, s.colors), style: look(s) };
   };
   /** How many pixels the ground goes in a second, in each direction: a figure that moves with this speed does not slide on its feet. */
   const moveOf = (p, a) => {
@@ -707,7 +741,7 @@ function create(spec) {
   /** When and where the blow lands, from the anchor, in each direction: the place for an effect of the game. */
   const eventOf = (p, a, d, has) => {
     if (!a.event) return {};
-    const W = d.weapon, ev = (a.staff && W && W.staff && a.staff.event) || a.event, { at } = ev, frame = a.times.reduce((best, t, i) => (Math.abs(t - ev.time) < Math.abs(a.times[best] - ev.time) ? i : best), 0), time = a.times[frame], J = rig.joints.wrist, right = at !== 'hand.L' && at !== 'shield', palm = [J[0] * (right ? -1 : 1), J[1] - 0.045 * rig.unit, J[2]], spot = at === 'weapon' && W ? W.heel.map((v, e) => lerp(v, W.tip[e], W.staff ? 0.95 : 0.7)) : palm;
+    const W = d.weapon, ev = (a.staff && W && W.staff && a.staff.event) || a.event, { at } = ev, frame = a.times.reduce((best, t, i) => (Math.abs(t - ev.time) < Math.abs(a.times[best] - ev.time) ? i : best), 0), time = a.times[frame], J = rig.joints.wrist, right = at !== 'hand.L' && at !== 'shield', palm = [J[0] * (right ? -1 : 1), J[1] - 0.045 * rig.unit, J[2]], spot = at === 'weapon' && W ? W.heel.map((v, e) => lerp(v, W.tip[e], ev.along == null ? (W.staff ? 0.95 : 0.7) : ev.along)) : palm;
     const points = Object.fromEntries(p.dirs.map((dir, i) => { const e = T.place(d.parts, { rig, pose: a.at(time, p.yaws[i], has), yaw: p.yaws[i], pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bones: true }), q = at === 'shield' && d.shield ? e.seen(d.shield.middle(e.bones)) : e.point(!right ? 'hand.L' : at === 'weapon' ? 'tool' : 'hand.R', spot); return [dir, [Math.round(q[0] - SIZE / 2), Math.round(q[1] - GROUND)]]; }));
     return { event: { frame, points } };
   };
@@ -723,7 +757,7 @@ function create(spec) {
     for (const a of p.anims) p.yaws.forEach((yaw) => {
       const body = { file: name + '_' + a.name + '.png', animation: a.name, frames: [] }, extra = { file: name + '_' + a.name + '_fx.png', animation: a.name, frames: [] }, fx1 = p.s.effects && a.effects;
       list.push(body); if (fx1) list.push(extra);
-      for (const t of a.times) { const fr = shoot(d, a.at(t, yaw, hasOf(d)), yaw, p.pitch); body.frames.push(trim(done(fr, p.style, pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
+      for (const t of a.times) { const fr = shoot(d, a.at(t, yaw, hasOf(d)), yaw, p.pitch); if (fr.cut) p.cut.add(a.name); body.frames.push(trim(done(fr, p.style, pal))); if (fx1) extra.frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, fr))); }
     });
     const made = assemble(list, p), info = manifest(p, { name, outfit: p.s.outfit || {} });
     for (const a of p.anims) { const extra = made.sheets.get(name + '_' + a.name + '_fx.png'); Object.assign(info.animations[a.name], made.sheets.get(name + '_' + a.name + '.png'), eventOf(p, a, d, hasOf(d)), extra ? { effects: extra } : {}); }
@@ -787,7 +821,7 @@ function create(spec) {
     if (!names.length && !things.length) throw new Error('layers: there is nothing to make: choose sets, items or the body');
     const nude = dress({}), others = (slot) => Object.entries(nude.slots).filter(([k]) => k !== slot).flatMap((e) => e[1]), half = Math.max(8, p.style.colors >> 1);
     const stanceOf = (e) => (e.kind === 'weapon' ? (e.staff ? 'staff' : 'weapon') : e.kind === 'shield' ? 'shield' : undefined);
-    const layer = (id, slot, piece, outfit, key, stance) => { const d = dress(outfit); return { id, slot, piece, stance, outfit, mine: d.slots[key], tones: d.tones, pal: d.tones ? paletteOf(d, p.pitch, p.style) : null }; };
+    const layer = (id, slot, piece, outfit, key, stance) => { const d = dress(outfit); return { id, slot, piece, stance, outfit, below: d.weapon && d.weapon.staff ? d.weapon.below : null, mine: d.slots[key], tones: d.tones, pal: d.tones ? paletteOf(d, p.pitch, p.style) : null }; };
     // a set without a helmet has the head of the body, drawn again: the character keeps its own, and the face does not change with the clothes
     const same = names.filter((n) => n !== 'body' && hasHair(sheets[n])), all = names.flatMap((n) => SLOTS.filter((k) => k !== 'head' || !same.includes(n)).map((k) => layer(k + '_' + n, k, n, whole(k, n), k)));
     for (const n of things) all.push(layer('item_' + n, items[n].kind, n, { items: [n] }, 'item:' + n, stanceOf(items[n])));
@@ -819,7 +853,7 @@ function create(spec) {
       for (const L of mine) {
         const base = rest(L.slot), parts = base.concat(L.mine), n = base.length;
         if (!under.has(L.slot)) under.set(L.slot, { parts: n, saved: null });
-        const fr = T.frame(parts, { rig, pose, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot), tones: L.tones, ...SAMPLES }), im = L.tones ? done(fr, style, L.pal) : T.finish(fr, SOFT ? Object.assign({ own: laterThan(L, yaw) }, style) : style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
+        const fr = T.frame(parts, { rig, pose: L.below != null && pose.tool ? Object.assign({}, pose, { tool: L.below }) : pose /* the hands are at the same height from the ground on every staff */, yaw, pitch: p.pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent, low, under: under.get(L.slot), tones: L.tones, ...SAMPLES }), im = L.tones ? done(fr, style, L.pal) : T.finish(fr, SOFT ? Object.assign({ own: laterThan(L, yaw) }, style) : style), D = im.data, own1 = (q) => fr.group[q] >= 0 && fr.owner[q] >= n, B = im.box;
         if (!SOFT) for (let y = B[1]; y <= B[3]; y++) for (let x = B[0]; x <= B[2]; x++) {
           const q = y * SIZE + x;
           if (D[q * 4 + 3] && !(fr.group[q] >= 0 ? own1(q) : (x > 0 && own1(q - 1)) || (x < SIZE - 1 && own1(q + 1)) || (y > 0 && own1(q - SIZE)) || (y < SIZE - 1 && own1(q + SIZE)))) D[q * 4 + 3] = 0;
@@ -853,6 +887,7 @@ function create(spec) {
     // the effects that follow a weapon or hit a shield come with it; the dust of the feet and of a fall is for everybody
     const withWeapon = (a) => !!a.effects && !!(a.effects.trail || a.effects.pierce != null || (a.effects.hit && a.effects.hit.on !== 'shield')), withShield = (a) => !!a.effects && !!a.effects.hit && a.effects.hit.on === 'shield';
     const brings = (L, a) => (L.slot === 'weapon' ? withWeapon(a) : L.slot === 'shield' && withShield(a)), hits = (L, a) => !!a.event && (L.slot === 'shield' ? a.event.at === 'shield' : L.slot === 'weapon' && a.event.at !== 'shield' && (L.stance === 'staff' || a.event.at === 'weapon'));
+    const hasOn = (L, has) => (L && L.below != null && has.staff ? Object.assign({}, has, { staff: L.below }) : has);
     const usedIn = (L, e) => !L.stance || e.for.some((held) => held.includes(L.stance));
     for (const a of p.anims) {
       for (const e of stancesOf(a)) {
@@ -864,10 +899,11 @@ function create(spec) {
             const pose = a.at(t, yaw, has); let body = null;
             poses(mine, pose, yaw, p.style, (L, im, fr) => {
               if (!L.tones && L.pal) T.limit(im, L.pal);
+              if (fr.cut) p.cut.add(a.name);
               if (before.has(L)) { body = body || shoot(nude, pose, yaw, p.pitch); before.get(L).frames.push(trim(split(im, fr, body))); }
               row.get(L).frames.push(trim(im));
             });
-            painters.forEach((L, i) => { const d = dress(L ? L.outfit : {}); glow[i].frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, shoot(d, pose, yaw, p.pitch), has))); });
+            painters.forEach((L, i) => { const d = dress(L ? L.outfit : {}), h = hasOn(L, has); glow[i].frames.push(trim(effectsOf(d, a, t, yaw, p.pitch, p.colors, shoot(d, a.at(t, yaw, h), yaw, p.pitch), h))); });
           }
           list.push(...row.values(), ...before.values(), ...glow);
         });
@@ -888,7 +924,7 @@ function create(spec) {
       for (const { key, a, has, e: used } of grounds) {
         if (!usedIn(L, used)) continue;
         const s1 = sheet(fileOf(L, key, a) + '.png'), over = L.outfit.items && sheet(fileOf(L, key, a) + '_over.png'), e = brings(L, a) && sheet(fileOf(L, key, a) + '_fx.png');
-        if (s1 || over) info[L.id].animations[at(key, a)] = Object.assign(s1 || {}, over ? { over } : {}, e ? { effects: e } : {}, hits(L, a) ? eventOf(p, a, dress(L.outfit), has) : {});
+        if (s1 || over || e || hits(L, a)) info[L.id].animations[at(key, a)] = Object.assign(s1 || {}, over ? { over } : {}, e ? { effects: e } : {}, hits(L, a) ? eventOf(p, a, dress(L.outfit), hasOn(L, has)) : {});
       }
     }
     const moves1 = Object.fromEntries(grounds.map(({ key, a, has }) => { const e = sheet(fileOf(null, key, a) + '_fx.png'); return [at(key, a), Object.assign({ frames: a.count, ms: a.ms, loop: a.loop }, moveOf(p, a), e ? { effects: e } : {}, eventOf(p, a, nude, has))]; }));
@@ -899,7 +935,7 @@ function create(spec) {
 
   return { rig, sheets, items: Object.keys(items), notes, height: HEIGHT, dress, still, render, layers, movements, icon, motion: move, size: SIZE, ground: GROUND,
     /** Where the middle of the head is in the picture of still(): [x, y] */
-    headAt: (o) => { const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'); return T.place(dress(s.outfit).parts, { rig, pose: move(s.animation).at(s.time, yaw), yaw, pitch: camera(s.view), height: HEIGHT, size: SIZE, ground: GROUND }).point('head', [0, (rig.joints.neck[1] + 1) / 2, 0]); } };
+    headAt: (o) => { const s = Object.assign({ outfit: {}, animation: 'idle', time: 0, direction: 's', view: 'rpg' }, o), yaw = typeof s.direction === 'number' ? s.direction : pick(YAW, s.direction, 'direction'); const d = dress(s.outfit); return T.place(d.parts, { rig, pose: move(s.animation).at(s.time, yaw, hasOf(d)), yaw, pitch: camera(s.view), height: HEIGHT, size: SIZE, ground: GROUND }).point('head', [0, (rig.joints.neck[1] + 1) / 2, 0]); } };
 }
 
 return { create, locate, check, prompts, LOOKS, SLOTS, ITEM_KINDS, VIEWS, YAW, DIRECTIONS, MOTIONS: motions.MOTIONS, STAND: motions.STAND, RAMPS: fx.RAMPS };

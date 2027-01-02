@@ -60,18 +60,34 @@ func _wear(names: Array[String]) -> void:
 
 ## Start a movement. The same loop goes on when only the direction changes.
 func play(what: String, to := direction) -> void:
+	if not sheet.animations.has(what) or not to in sheet.directions:
+		push_error("%s has no animation \"%s\" in the direction \"%s\"" % [file, what, to])
+		return
 	direction = to
 	if what != animation or not sheet.animations[what].loop:
 		animation = what
 		frame = 0
 		_time = 0.0
+		_tell()
 	queue_redraw()
 
 
-## Put on a set, a piece or an item. Returns the pieces that came off.
+## Says "hit" in the frame where a blow lands.
+func _tell() -> void:
+	var event: Variant = _own("event")
+	if event != null and frame == int(event.frame):
+		var p: Array = event.points[direction]
+		hit.emit(to_global(Vector2(p[0], p[1])))
+
+
+## Put on a set, a piece or an item. A set that has no helmet takes off the one of another set. Returns the pieces that came off.
 func equip(what: String) -> Array[String]:
 	var off: Array[String] = []
 	var found := false
+	var layers: Dictionary = sheet.get("layers", {})
+	if layers.has("chest_" + what) and not layers.has("head_" + what) and layers.has("head_body"):
+		off.append_array(_take("head"))
+		worn["head"] = "head_body"
 	for id: String in sheet.get("layers", {}):
 		var layer: Dictionary = sheet.layers[id]
 		if id != what and layer.piece != what:
@@ -113,11 +129,13 @@ func _take(slot: String) -> Array[String]:
 func add_pieces(path: String) -> void:
 	var more := _read(path)
 	var fits: bool = more.directions == sheet.directions and more.animations.size() == sheet.animations.size()
+	for key: String in ["height", "view", "smooth"]:
+		fits = fits and more.get(key) == sheet.get(key)
 	for name: String in sheet.animations:
 		var a: Dictionary = more.animations.get(name, {})
 		fits = fits and a.get("frames") == sheet.animations[name].frames and a.get("ms") == sheet.animations[name].ms
 	if not fits:
-		push_error("%s does not fit %s: make both from the same character file, with the same directions, animations and fps" % [path, file])
+		push_error("%s does not fit %s: make both from the same character file, with the same height, view, directions, animations and fps" % [path, file])
 		return
 	sheet.layers.merge(more.layers, true)
 	queue_redraw()
@@ -172,7 +190,7 @@ func _process(delta: float) -> void:
 		return
 	var a: Dictionary = sheet.animations[animation]
 	_time += delta * 1000.0
-	while _time >= a.ms:
+	while a.ms > 0 and _time >= a.ms:
 		_time -= a.ms
 		if frame + 1 >= a.frames and not a.loop:
 			_time = -INF # it stays in the last frame
@@ -180,10 +198,7 @@ func _process(delta: float) -> void:
 			return
 		frame = (frame + 1) % int(a.frames)
 		queue_redraw()
-		var event: Variant = _own("event")
-		if event != null and frame == int(event.frame):
-			var p: Array = event.points[direction]
-			hit.emit(to_global(Vector2(p[0], p[1])))
+		_tell()
 
 
 func _draw() -> void:

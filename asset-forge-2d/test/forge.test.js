@@ -114,6 +114,16 @@ test('PNG output: dimensions, RGBA color type, alpha channel preserved', () => {
   for (let i = 3; i < th.data.length; i += 4) assert.equal(th.data[i], 255, 'tile fully opaque');
 });
 
+test('a PNG from another program: one transparent colour is read, and a broken file is refused', () => {
+  const zlib = require('zlib'), SIG = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), crc = (b) => { let c = ~0; for (const v of b) { c ^= v; for (let i = 0; i < 8; i++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1; } return ~c >>> 0; };
+  const chunk = (type, data) => { const b = Buffer.concat([Buffer.from(type), data]), n = Buffer.alloc(4), e = Buffer.alloc(4); n.writeUInt32BE(data.length); e.writeUInt32BE(crc(b)); return Buffer.concat([n, b, e]); };
+  const png = (w, h, color, rows, clear) => { const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = color; return Buffer.concat([SIG, chunk('IHDR', head), clear ? chunk('tRNS', Buffer.from(clear)) : Buffer.alloc(0), chunk('IDAT', zlib.deflateSync(Buffer.from(rows))), chunk('IEND', Buffer.alloc(0))]); };
+  const read = (b) => [...forge.decodePNG(b).data];
+  assert.deepEqual(read(png(2, 1, 2, [0, 255, 0, 255, 1, 2, 3], [0, 255, 0, 0, 0, 255])), [255, 0, 255, 0, 1, 2, 3, 255]);
+  assert.deepEqual(read(png(2, 1, 0, [0, 7, 9], [0, 7])), [7, 7, 7, 0, 9, 9, 9, 255]);
+  assert.throws(() => read(png(2, 1, 0, [9, 7, 9])), /unknown filter 9/); assert.throws(() => read(png(2, 2, 0, [0, 7, 9])), /not complete/);
+});
+
 test('PNG encoding is deterministic', () => {
   const a = forge.particles.spark({ size: 32, frames: 4 }).image;
   assert.ok(forge.encodePNG(a.width, a.height, a.data).equals(forge.encodePNG(a.width, a.height, a.data)));

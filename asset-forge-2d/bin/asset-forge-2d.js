@@ -28,6 +28,7 @@ function parseArgs(argv) {
     if (a === '--') { opts.rest = argv.slice(i + 1); break; }
     if (a.startsWith('--')) {
       const key = a.slice(2);
+      if (!/^[a-z][a-z-]*$/.test(key)) throw new UsageError('Unknown option: ' + a);
       const next = FLAGS.includes(key) ? null : argv[i + 1];
       if (next != null && !next.startsWith('--')) { opts[key] = next; i++; } else opts[key] = true;
     } else opts._.push(a);
@@ -250,5 +251,5 @@ async function main(opts) {
 }
 
 Error.stackTraceLimit = 50; // the line of the asset script may be below many calls of the framework
-const options = parseArgs(process.argv.slice(2));
-main(options).catch((e) => fail(e, options));
+let options = {};
+(async () => { options = parseArgs(process.argv.slice(2)); await main(options); })().catch((e) => fail(e, options));

@@ -75,14 +75,26 @@ class ForgeSprite extends Phaser.GameObjects.Container {
 
   /** Start a movement. The same loop goes on when only the direction changes. */
   play(animation, direction = this.direction) {
+    if (!this.sheet.animations[animation]) throw new Error(this.key + ' has no animation "' + animation + '"');
+    if (!this.sheet.directions.includes(direction)) throw new Error(this.key + ' has no direction "' + direction + '"');
     this.direction = direction;
-    if (animation !== this.animation || !this.sheet.animations[animation].loop) { this.animation = animation; this.frame = 0; this.time = 0; }
-    return this.show();
+    const begins = animation !== this.animation || !this.sheet.animations[animation].loop;
+    if (begins) { this.animation = animation; this.frame = 0; this.time = 0; }
+    this.show();
+    if (begins) this.tell();
+    return this;
   }
 
-  /** Put on a set, a piece or an item. Returns the pieces that came off. */
+  /** Says "hit" in the frame where a blow lands. */
+  tell() {
+    const event = this.own('event').value;
+    if (event && this.frame === event.frame) { const p = event.points[this.direction]; this.emit('hit', this.x + p[0] * this.scaleX, this.y + p[1] * this.scaleY); }
+  }
+
+  /** Put on a set, a piece or an item. A set that has no helmet takes off the one of another set. Returns the pieces that came off. */
   equip(what) {
     const ids = Object.keys(this.layers).filter((id) => id === what || this.layers[id].piece === what), off = [];
+    if (!ids.includes(what) && ids.includes('chest_' + what) && !ids.includes('head_' + what) && this.layers.head_body) ids.push('head_body');
     if (!ids.length) throw new Error(this.key + ' has no piece "' + what + '"');
     for (const id of ids) {
       const { slot } = this.layers[id], old = this.worn[slot];
@@ -104,7 +116,7 @@ class ForgeSprite extends Phaser.GameObjects.Container {
   /** More pieces for the same character, from another layers.json that was loaded and has the same directions and movements. */
   addPieces(what) {
     const more = ForgeSprite.sheet(this.scene, what), fits = (a, b) => b && a.frames === b.frames && a.ms === b.ms;
-    if (more.directions.join() !== this.sheet.directions.join() || Object.keys(more.animations).length !== Object.keys(this.sheet.animations).length || !Object.entries(this.sheet.animations).every(([n, a]) => fits(a, more.animations[n]))) throw new Error(what + ' does not fit ' + this.key + ': make both from the same character file, with the same directions, animations and fps');
+    if (['height', 'view', 'smooth'].some((k) => more[k] !== this.sheet[k]) || more.directions.join() !== this.sheet.directions.join() || Object.keys(more.animations).length !== Object.keys(this.sheet.animations).length || !Object.entries(this.sheet.animations).every(([n, a]) => fits(a, more.animations[n]))) throw new Error(what + ' does not fit ' + this.key + ': make both from the same character file, with the same height, view, directions, animations and fps');
     for (const [id, l] of Object.entries(more.layers)) this.layers[id] = Object.assign({ key: what }, l);
     return this;
   }
@@ -141,13 +153,12 @@ class ForgeSprite extends Phaser.GameObjects.Container {
   advance(delta) {
     const a = this.sheet.animations[this.animation];
     this.time += delta;
-    while (this.time >= a.ms) {
+    while (a.ms > 0 && this.time >= a.ms) {
       this.time -= a.ms;
       if (this.frame + 1 >= a.frames && !a.loop) { this.time = -Infinity; this.emit('finished', this.animation); return; } // it stays in the last frame
       this.frame = (this.frame + 1) % a.frames;
       this.show();
-      const event = this.own('event').value;
-      if (event && this.frame === event.frame) { const p = event.points[this.direction]; this.emit('hit', this.x + p[0] * this.scaleX, this.y + p[1] * this.scaleY); }
+      this.tell();
     }
   }
 

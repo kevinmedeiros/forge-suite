@@ -99,7 +99,7 @@ function grain(seed) {
 const random = (seed) => { const r = createRng(seed); return typeof r === 'function' ? r : () => r.next(); };
 
 const ready = (opts, rest) => { const o = Object.assign({ size: 96, seed: 1, colors: 'steel' }, rest), have = Object.keys(o), odd = Object.keys(opts || {}).filter((k) => !have.includes(k)); if (odd.length) throw new Error('Unknown option: ' + odd.join(', ') + ' (have ' + have.join(', ') + ')'); Object.assign(o, opts); o.ramp = rampOf(o.colors); if (!(o.size >= 8) || !(o.frames >= 1)) throw new Error('An effect needs size >= 8 and frames >= 1'); return o; };
-const each = (o, draw, paint) => { const list = []; for (let f = 0; f < o.frames; f++) { const F = new Field(o.size, o.size, 2); draw(F, o.frames > 1 ? f / (o.frames - 1) : 0, f); list.push(F.paint(o.ramp, paint)); } return result(list, o.ms); };
+const each = (o, draw, paint) => { const list = []; for (let f = 0; f < o.frames; f++) { const F = new Field(o.size, o.size, 2); draw(F, o.frames > 1 ? f / (o.frames - 1) : 0.4 /* alone, the frame where there is something to see */, f); list.push(F.paint(o.ramp, paint)); } return result(list, o.ms); };
 
 /** Frames of an effect, with the row of frames ready to save. */
 function result(frames, ms) {

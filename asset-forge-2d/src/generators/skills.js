@@ -11,12 +11,12 @@ const { Canvas } = canvasMod, { clamp, lerp } = core, { Field, result, rampOf, g
 function read(opts, rest) {
   const o = Object.assign({ size: 128, seed: 1, ms: 50 }, rest, opts), have = [...new Set(['size', 'seed', 'ms'].concat(Object.keys(rest)))], odd = Object.keys(opts || {}).filter((k) => !have.includes(k));
   if (odd.length) throw new Error('Unknown option: ' + odd.join(', ') + ' (have ' + have.join(', ') + ')');
-  if (!(o.size >= 16 && o.size <= 1024) || !(o.frames >= 1 && o.frames <= 120)) throw new Error('An effect needs size from 16 to 1024 and frames from 1 to 120');
+  if (!(o.size >= 16 && o.size <= (Field.smooth ? 3072 : 1024)) /* smooth: drawn three times larger */ || !(o.frames >= 1 && o.frames <= 120)) throw new Error('An effect needs size from 16 to 1024 and frames from 1 to 120');
   o.ramp = rampOf(o.colors);
   return o;
 }
 /** loop: t goes from 0 to 1 without the 1, which is the first frame again. */
-const film = (o, loop, draw) => result(Array.from({ length: o.frames }, (_, f) => draw(loop ? f / o.frames : o.frames > 1 ? f / (o.frames - 1) : 0, f)), o.ms);
+const film = (o, loop, draw) => result(Array.from({ length: o.frames }, (_, f) => draw(loop ? f / o.frames : o.frames > 1 ? f / (o.frames - 1) : 0.4, f)), o.ms);
 const put = (to, from) => { const a = to.data, b = from.data; for (let i = 0; i < a.length; i += 4) if (b[i + 3]) { a[i] = b[i]; a[i + 1] = b[i + 1]; a[i + 2] = b[i + 2]; a[i + 3] = b[i + 3]; } return to; };
 /** Star of four points, the sparkle of pixel art. */
 const sparkle = (F, x, y, r, s) => { if (r < 0.4) return; for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) F.streak(x, y, x + i * r, y + j * r, Math.max(0.6, r * 0.24), s); F.disc(x, y, Math.max(0.9, r * 0.42), s * 1.3); };
@@ -41,7 +41,7 @@ function wave(opts) {
 
 /** Blade that goes around the figure. pitch: degrees of the camera; turns; part: 'all', or 'back' and 'front' to draw one behind and one before the figure. */
 function spin(opts) {
-  const o = read(opts, { frames: 12, colors: 'steel', pitch: 26, turns: 1.6, part: 'all', ms: 40 }), S = o.size, flat = Math.max(0.2, Math.sin(rad(o.pitch)) * 1.15), c = S / 2, G = grain(o.seed);
+  const o = read(opts, { frames: 12, colors: 'steel', pitch: 26, turns: 1.6, part: 'all', ms: 40 }), S = o.size, flat = clamp(Math.sin(rad(o.pitch)) * 1.15, 0.2, 1), c = S / 2, G = grain(o.seed);
   if (!['all', 'back', 'front'].includes(o.part)) throw new Error('part must be all, back or front');
   return film(o, false, (t) => {
     const F = new Field(S, S, 2), k = 1 - Math.pow(1 - t, 1.6), head = -0.1 - k * o.turns, long = 0.72 * smooth(-0.05, 0.3, t) * (1 - smooth(0.6, 1, t) * 0.75), gone = smooth(0.66, 1, t);
@@ -81,7 +81,7 @@ function explosion(opts) {
 
 /** Crystals that break out of the ground and shatter. The ground is at 82% of the height. */
 function ice(opts) {
-  const o = read(opts, { frames: 16, colors: 'ice', spikes: 7, ms: 50 }), R = random(o.seed), S = o.size, y0 = S * 0.82, list = [], bits = [], C = o.ramp;
+  const o = read(opts, { frames: 16, colors: 'ice', spikes: 7, ms: 50 }), R = random(o.seed), S = o.size, y0 = S * 0.82, list = [], bits = [], n1 = o.ramp.length, C = n1 >= 5 ? o.ramp : Array.from({ length: 5 }, (_, i) => { const k = (i / 4) * (n1 - 1), a = o.ramp[Math.floor(k)], b = o.ramp[Math.ceil(k)]; return a.map((v, e) => Math.round(lerp(v, b[e], k % 1))); }); // the faces of a crystal need five tones
   for (let i = 0; i < o.spikes; i++) { const k = o.spikes > 1 ? (i / (o.spikes - 1)) * 2 - 1 : 0; list.push({ x: S / 2 + k * S * 0.3 + (R() - 0.5) * S * 0.04, h: S * (0.68 - Math.abs(k) * 0.4 + (R() - 0.5) * 0.12), w: S * (0.085 - Math.abs(k) * 0.025 + R() * 0.02), lean: k * 0.34 + (R() - 0.5) * 0.14, late: Math.abs(k) * 0.12 + R() * 0.03, y: y0 + (1 - Math.abs(k)) * S * 0.035 }); }
   list.sort((a, b) => a.y - b.y);
   for (const p of list) for (let j = 0; j < 4; j++) { const up = 0.15 + R() * 0.8; bits.push({ x: p.x + p.lean * p.h * up, y: p.y - p.h * up, vx: (R() - 0.5) * 0.36 + p.lean * 0.3, vy: -0.1 - R() * 0.35, r: S * (0.014 + R() * 0.022), a: R() * TAU, s: (R() - 0.5) * 9 }); }

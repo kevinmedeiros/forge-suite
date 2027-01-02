@@ -69,6 +69,13 @@ test('a spin is drawn in two halves, and a circle can open', () => {
   assert.ok(open[0] < open[1] && open[1] < open[2], String(open));
 });
 
+test('an effect works with one frame, one colour, a camera from above and a large smooth picture', () => {
+  const inside = (c) => { let all = 0, rim = 0; for (let y = 0; y < c.height; y++) for (let x = 0; x < c.width; x++) if (c.data[(y * c.width + x) * 4 + 3]) { all++; if (!x || !y || x === c.width - 1 || y === c.height - 1) rim++; } return [all, rim]; };
+  for (const name of NAMES) { const e = E.effect(name, { size: 48, frames: 1 }); assert.equal(e.frames.length, 1); assert.ok(inside(e.frames[0])[0] > 20, name + ' alone is empty'); assert.ok(count(E.effect(name, { size: 48, frames: 3, colors: ['#88aaff'] }).frames[1]), name + ' with one colour'); }
+  for (const c of E.spin({ size: 96, pitch: 90 }).frames) assert.equal(inside(c)[1], 0, 'a spin seen from above is cut');
+  const orb = E.effect('orb', { size: 384, frames: 1, smooth: true }); assert.equal(orb.frames[0].width, 384);
+});
+
 test('mistakes are explained', () => {
   assert.throws(() => E.effect('nova'), /Unknown effect: nova \(have impact, /);
   assert.throws(() => E.ice({ spike: 3 }), /Unknown option: spike \(have size, seed, ms, frames, colors, spikes\)/);

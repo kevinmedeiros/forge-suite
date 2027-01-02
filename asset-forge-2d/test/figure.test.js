@@ -231,7 +231,7 @@ test('a painted figure has soft edges and is solid inside, and pixel art has har
 test('directions that do not fit in a sheet go on in another file, with the same frames', () => {
   const c = hero(), o = { name: 'h', outfit: { items: ['sword'] }, animations: ['attack'], directions: 8, fps: 6 }, one = c.render(o), many = c.render(Object.assign({ maxSize: 420 }, o)), A = one.manifest.animations.attack, B = many.manifest.animations.attack;
   const at = (r, a, dir, i) => { const turns = a.turns || 8, im = r.files[a.pages ? a.pages[Math.floor(dir / turns)] : a.file], X = (i % a.columns) * a.cell[0], Y = ((dir % turns) * a.lines + Math.floor(i / a.columns)) * a.cell[1], out = []; for (let y = 0; y < a.cell[1]; y++) out.push(Buffer.from(im.data.subarray(((Y + y) * im.width + X) * 4, ((Y + y) * im.width + X + a.cell[0]) * 4))); return Buffer.concat(out); };
-  assert.equal(A.pages, undefined); assert.ok(B.pages.length > 1 && B.pages[0] === B.file && B.pages[1] === 'h_attack_2.png' && B.turns * B.pages.length >= 8, JSON.stringify(B.pages)); assert.deepEqual(many.warnings, []);
+  assert.equal(A.pages, undefined); assert.ok(B.pages.length > 1 && B.pages[0] === B.file && B.pages[1] === 'h_attack_p2.png' && B.turns * B.pages.length >= 8, JSON.stringify(B.pages)); assert.deepEqual(many.warnings, []);
   for (const im of Object.values(many.files)) assert.ok(im.width <= 420 && im.height <= 420, im.width + 'x' + im.height);
   for (const [a, b] of [[A, B], [A.effects, B.effects]]) for (let d = 0; d < 8; d++) for (let i = 0; i < A.frames; i++) assert.ok(at(one, a, d, i).equals(at(many, b, d, i)), a.file + ' direction ' + d + ' frame ' + i);
   assert.ok(Buffer.compare(forge.figureFile.preview(one), forge.figureFile.preview(many)) === 0, 'the same preview');
@@ -334,7 +334,7 @@ test('a shield turns with the arm, and the blow lands on it', () => {
   const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: e.frame / (r.manifest.animations.block.frames - 1), direction: d });
   for (const d of ['s', 'w']) { const p = im(d), i = ((c.ground + e.points[d][1]) * p.width + Math.round(c.size / 2) + e.points[d][0]) * 4; assert.ok([-2, 0, 2].some((x) => p.data[i + x * 4 + 2] > p.data[i + x * 4] + 50), d + ': the point is on the shield'); }
   const L = c.layers(o).manifest; assert.equal(L.layers.item_wall.slot, 'shield'); assert.deepEqual(L.order.s.slice(-2), ['shield', 'shield+']); assert.equal(L.order.e[0], 'shield'); assert.ok(L.layers.item_wall.animations.block.effects && L.layers.item_wall.animations.block.event);
-  const plain = { directions: 1, fps: 4, view: 'side' }; assert.ok(c.render(plain).manifest.animations.block, 'with a shield'); assert.ok(!hero().render(plain).manifest.animations.block, 'without one');
+  const plain = { directions: 1, fps: 4, view: 'side' }; assert.ok(c.render(Object.assign({ outfit }, plain)).manifest.animations.block, 'with a shield'); assert.ok(!c.render(plain).manifest.animations.block && !hero().render(plain).manifest.animations.block, 'without one');
 });
 
 test('the pixel look has flat tones, lines and the same shape', () => {
@@ -433,7 +433,7 @@ test('a hand closes its four fingers and the thumb around what it holds, and is 
       for (const a of ['idle', 'walk', 'attack', 'thrust', 'cast', 'die']) for (const yaw of [0, 90]) for (let i = 0; i < 6; i++) {
         const m = c.motion(a), t = i / (m.loop ? 6 : 5), p = m.at(t, yaw, has), bones = turn.posed(c.rig, p), at = (b, q) => { const e = bones[turn.B[b]]; return turn.add(turn.apply(e.M, q), e.T); };
         for (const S of ['R', 'L']) {
-          const where = [look, item, a, yaw, t.toFixed(2), S].join(' '), part = worn.slots.gloves.filter((e) => e.bone === 'hand.' + S && e.when(p)), holds = !!W && (S === 'R' || (W.staff && p.left[0] > 0.5));
+          const where = [look, item, a, yaw, t.toFixed(2), S].join(' '), part = worn.slots.gloves.filter((e) => e.bone === 'hand.' + S && e.when(p)), holds = !!W && (S === 'R' || (W.staff && p.left[0] > 0.95)); // the left hand closes when it is at the staff, and not on its way
           assert.deepEqual(part.map((e) => e.name), part.length === 5 && look === 'pixel' ? ['palm', 'finger0', 'finger1', 'finger2', 'thumb'] : ['palm', 'finger0', 'finger1', 'finger2', 'finger3', 'thumb'], where);
           assert.ok(part.every((e) => e.holds === holds), where + ': ' + (holds ? 'it is closed around the weapon' : 'it is a fist'));
           if (!holds || (S === 'L' && p.left[0] < 1)) continue;
