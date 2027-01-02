@@ -344,7 +344,7 @@ Em Phaser os nomes são os mesmos. ForgeSprite.load(this, 'heroi', 'arte/layers.
 
 No jogo, heroi.add_pieces("res://arte/inverno.json") junta as peças novas às antigas (em Phaser, heroi.addPieces('inverno')). "layers" também aceita uma lista, para gerar vários arquivos de uma vez.
 
-- **O corpo muda com o que está nas mãos**: de mãos livres, com arma, com escudo ou com cajado, o personagem anda de outro jeito. O forge gera só os movimentos que mudam de verdade, e o leitor troca sozinho. Um cajado muda todos: se ninguém usa, deixe-o fora do arquivo. O primeiro escudo ou o primeiro cajado do personagem, ou um robe mais largo do que os conjuntos que já existem quando há cajado, pede todas as camadas de novo.
+- **O corpo muda com o que está nas mãos**: de mãos livres, com arma, com escudo ou com cajado, o personagem anda de outro jeito. O forge gera só os movimentos que mudam de verdade, e o leitor troca sozinho. Uma arma muda todos, porque a mão se fecha em volta do cabo, e um cajado muda todos outra vez: se ninguém usa, deixe-o fora do arquivo. A primeira arma, o primeiro escudo ou o primeiro cajado do personagem, ou um robe mais largo do que os conjuntos que já existem quando há cajado, pede todas as camadas de novo.
 - **Conjunto sem elmo**: o personagem continua com a própria cabeça e o próprio rosto.
 - **Exatidão**: cada peça é desenhada sobre o corpo, não sobre as outras. Perto de onde duas peças se encontram, de 1% a 3% dos pixels podem ter outra cor em relação ao personagem gerado inteiro. Com poucas combinações, prefira um render por combinação.
 - **Tempo**: cada peça é desenhada em todos os quadros. Comece com 2 direções e poucos movimentos, e gere tudo quando o visual estiver aprovado.
