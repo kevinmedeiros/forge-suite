@@ -2,7 +2,7 @@
 // A movement is a smooth function of time, not a list of frames: the number of frames is a choice of the one who renders.
 // Angles are degrees, lengths are fractions of the height. root: [sideways, up, forward] place of the hips; hips: their turn [forward, twist, lean];
 // foot: [sideways, height, forward, toes up, toes out]: the foot stays there and the leg follows; arm: [forward, sideways, elbow, twist];
-// hand: turn of the hand; spine: [bend forward, twist, lean]; head: [nod, turn, tilt]; pitch: falls forward; turn: 0 to 1, turns to the side of the picture.
+// hand: turn of the hand; open: [right, left], 0 = a fist, 1 = an open hand; shield: what armL is when that arm holds a shield; spine: [bend forward, twist, lean]; head: [nod, turn, tilt]; pitch: falls forward; turn: 0 to 1, turns to the side of the picture.
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./turnaround'));
   else { root.AF2D = root.AF2D || {}; root.AF2D.motions = factory(root.AF2D.turnaround); }
@@ -11,9 +11,9 @@
 const { clamp, lerp, smooth } = turn, TAU = 2 * Math.PI, wave = (t, late) => Math.cos(TAU * (t - (late || 0))), part = (t) => t - Math.floor(t);
 
 /** The parts of a pose and how many numbers each one has; 0 = one number that is not in a list. */
-const SIZES = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 0, track: 0, plant: 0, butt: 0, root: 3, hips: 3, spine: 3, head: 3, armR: 4, armL: 4, legR: 4, legL: 4, footR: 5, footL: 5, handR: 3, handL: 3, blade: 3, hold: 3, end: 3, left: 2, elbow: 2, cape: 4, hair: 3 };
+const SIZES = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 0, track: 0, plant: 0, butt: 0, root: 3, hips: 3, spine: 3, head: 3, armR: 4, armL: 4, legR: 4, legL: 4, footR: 5, footL: 5, handR: 3, handL: 3, blade: 3, hold: 3, end: 3, left: 2, elbow: 2, open: 2, shield: 4, cape: 4, hair: 3 };
 /** Guard: knees soft, left side in front, the weapon ready. Every movement begins and ends in it. */
-const STAND = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 1, track: 0.86, root: [0, -0.04, 0], hips: [0, -14, 0], spine: [7, -18, 0], head: [-5, 15, 0], armR: [0, 24, 32, 0], armL: [4, 33, 42, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], footL: [0.006, 0, 0.1, 0, 6], footR: [0.01, 0, -0.1, 0, 34], handR: [34, 30, 0], handL: [0, 0, 0], blade: [-18, -19, 40] };
+const STAND = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 1, track: 0.86, root: [0, -0.04, 0], hips: [0, -14, 0], spine: [7, -18, 0], head: [-5, 15, 0], armR: [0, 24, 32, 0], armL: [4, 33, 42, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], footL: [0.006, 0, 0.1, 0, 6], footR: [0.01, 0, -0.1, 0, 34], handR: [34, 30, 0], handL: [0, 0, 0], open: [0, 0], blade: [-18, -19, 40] };
 /**
  * A long weapon - a staff, a spear - stands on the ground at the right side, and the hand closes around it at the height of the chest. Seen from
  * some directions that place is in front of the face: there the hand is a little more to the side, or to the front.
@@ -74,9 +74,9 @@ function run(t, yaw, has) {
   const pose = Object.assign({}, STAND, {
     track: 0.4, stretch: 1 + 0.045 * up, root: [0.012 * wave(t, 0.18), -0.018 + 0.042 * up, 0.01 * Math.cos(2 * TAU * (t - 0.3))], hips: [10, -17 * s, 4 * wave(t, 0.16)],
     spine: [19 - 3 * up, twist, -2.5 * wave(t, 0.18)], head: [-8, -twist * 0.9, 0],
-    armL: h ? [34 - 20 * wave(t, 0.03), 12, 84 - 8 * wave(t, 0.1), -14] : [4 - 58 * wave(t, 0.03), 12, 96 - 16 * wave(t, 0.1), 0],
-    armR: w ? [-17 + 21 * wave(t, 0.03), 30, 94 + 8 * wave(t, 0.1), 0] : [4 + 58 * wave(t, 0.03), 12, 96 + 16 * wave(t, 0.1), 0],
-    blade: w ? [34 + 10 * wave(t, 0.06), -20, 35] : null /* the elbow bent and the point up: a blade never goes over the ground */, handR: [0, 0, 0],
+    armL: h ? [32 - 10 * wave(t, 0.03), 18, 78 - 4 * wave(t, 0.1), -22] : [4 - 58 * wave(t, 0.03), 12, 96 - 16 * wave(t, 0.1), 0],
+    armR: w ? [-10 + 15 * wave(t, 0.03), 26, 82 + 6 * wave(t, 0.1), -6] : [4 + 58 * wave(t, 0.03), 12, 96 + 16 * wave(t, 0.1), 0],
+    blade: w ? [34 + 6 * wave(t, 0.06), -24, 24] : null /* the elbow bent and the point up: a blade never goes over the ground */, handR: [0, 0, 0],
     footL: step(t, RUN), footR: step(t + 0.5, RUN),
   });
   if (!staff) return pose;
@@ -89,34 +89,36 @@ function run(t, yaw, has) {
 // where it lands. It stays there, so that the eye sees it, and comes back slower.
 const ATTACK = [
   [0, {}],
-  [0.12, { stretch: 0.92, root: [0, -0.1, -0.03], hips: [2, -24, 0], spine: [15, -34, 0], head: [-6, 28, 0], armR: [40, 38, 88, 0], armL: [38, 16, 58, -8], blade: [72, -6, 20] }],
-  [0.25, { stretch: 1.06, root: [-0.01, -0.035, -0.085], hips: [-5, -32, 0], spine: [-14, -46, -7], head: [0, 41, 0], armR: [108, 46, 54, 0], armL: [70, 8, 30, 0], blade: [134, -38, 0], footL: [0.006, 0.07, 0.15, 16, 6], footR: [0.01, 0, -0.1, 0, 42] }],
-  [0.35, { stretch: 1.075, root: [-0.012, -0.03, -0.1], hips: [-6, -35, 0], spine: [-18, -50, -8], head: [2, 44, 0], armR: [110, 44, 50, 0], armL: [78, 7, 24, 0], blade: [144, -42, 0], footL: [0.006, 0.1, 0.22, 20, 6], footR: [0.01, 0, -0.1, 0, 44] }],
-  [0.41, { stretch: 1.1, root: [0, -0.08, 0.1], hips: [6, -4, 0], spine: [12, -8, 2], head: [-6, 10, 0], armR: [138, 11, 6, 4], armL: [6, 24, 50, 0], blade: [85, 26, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -18, 36] }],
-  [0.47, { stretch: 1, root: [0, -0.15, 0.17], hips: [12, 14, 0], spine: [30, 22, 6], head: [-17, -16, 0], armR: [79, -1, 4, 4], armL: [-44, 30, 40, 0], blade: [6, 34, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -38, 32] }],
-  [0.55, { stretch: 0.9, root: [0, -0.19, 0.19], hips: [14, 18, 0], spine: [36, 24, 7], head: [-20, -24, 0], armR: [46, 8, 14, 0], armL: [-58, 34, 36, 0], blade: [-24, 27, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -44, 32] }],
-  [0.7, { stretch: 0.93, root: [0, -0.18, 0.18], hips: [13, 17, 0], spine: [34, 23, 6], head: [-18, -22, 0], armR: [43, 8, 18, 0], armL: [-50, 32, 40, 0], blade: [-21, 27, 4], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -42, 32] }],
-  [0.86, { stretch: 1.02, root: [0, -0.07, 0.06], hips: [2, -4, 0], spine: [12, 0, 1], head: [-6, 2, 0], armR: [24, 10, 16, 0], armL: [4, 22, 58, 0], blade: [-18, 4, 28], footL: [0.006, 0.05, 0.22, 8, 6], footR: [0.01, 0, -0.1, -8, 34] }],
+  [0.12, { stretch: 0.92, root: [0, -0.1, -0.03], hips: [2, -24, 0], spine: [15, -34, 0], head: [-6, 28, 0], armR: [30, 48, 80, -8], armL: [38, 16, 58, -8], blade: [64, -24, 18], shield: [38, 16, 70, -16] }],
+  [0.25, { stretch: 1.06, root: [-0.01, -0.035, -0.085], hips: [-5, -32, 0], spine: [-14, -46, -7], head: [0, 41, 0], armR: [112, 36, 42, -8], armL: [70, 8, 30, 0], blade: [118, -28, 10], footL: [0.006, 0.07, 0.15, 16, 6], footR: [0.01, 0, -0.1, 0, 42], shield: [58, 14, 56, -22] }],
+  [0.35, { stretch: 1.075, root: [-0.012, -0.03, -0.1], hips: [-6, -35, 0], spine: [-18, -50, -8], head: [2, 44, 0], armR: [120, 34, 38, -10], armL: [78, 7, 24, 0], blade: [128, -30, 10], footL: [0.006, 0.1, 0.22, 20, 6], footR: [0.01, 0, -0.1, 0, 44], shield: [55, 18, 52, -24] }],
+  [0.41, { stretch: 1.1, root: [0, -0.08, 0.1], hips: [6, -4, 0], spine: [12, -8, 2], head: [-6, 10, 0], armR: [138, 11, 6, 4], armL: [6, 24, 50, 0], blade: [85, 26, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -18, 36], shield: [30, 24, 65, -28] }],
+  [0.47, { stretch: 1, root: [0, -0.15, 0.17], hips: [12, 14, 0], spine: [30, 22, 6], head: [-17, -16, 0], armR: [79, -1, 4, 4], armL: [-44, 30, 40, 0], blade: [6, 34, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -38, 32], shield: [6, 28, 74, -30] }],
+  [0.55, { stretch: 0.9, root: [0, -0.19, 0.19], hips: [14, 18, 0], spine: [31, 24, 7], head: [-20, -24, 0], armR: [56, 16, 16, -4], armL: [-58, 34, 36, 0], blade: [-18, 24, 4], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -44, 32], shield: [-10, 30, 74, -26] }],
+  [0.7, { stretch: 0.93, root: [0, -0.18, 0.18], hips: [13, 17, 0], spine: [29, 23, 6], head: [-18, -22, 0], armR: [52, 16, 20, -4], armL: [-50, 32, 40, 0], blade: [-15, 23, 8], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -42, 32], shield: [-6, 28, 72, -24] }],
+  [0.86, { stretch: 1.02, root: [0, -0.07, 0.06], hips: [2, -4, 0], spine: [12, 0, 1], head: [-6, 2, 0], armR: [24, 10, 16, 0], armL: [4, 22, 58, 0], blade: [-18, 4, 28], footL: [0.006, 0.05, 0.22, 8, 6], footR: [0.01, 0, -0.1, -8, 34], shield: [14, 24, 64, -12] }],
   [1, {}],
 ];
+// seen from behind, a blow across the body would end hidden by the back: there the blade comes down on the outer side of its own arm
+const ATTACKBACK = ATTACK.map(([t, p], i) => [t, Object.assign({}, p, { 4: { spine: [12, -20, 2], armR: [134, 24, 8, -4], blade: [92, -14, 0] }, 5: { hips: [12, 2, 0], spine: [28, -4, 4], head: [-16, 4, 0], armR: [84, 30, 8, -6], blade: [14, -34, 6] }, 6: { hips: [14, 2, 0], spine: [30, -4, 5], head: [-19, 2, 0], armR: [56, 36, 18, -6], blade: [-14, -46, 10] }, 7: { hips: [13, 1, 0], spine: [28, -5, 4], head: [-17, 3, 0], armR: [52, 36, 22, -6], blade: [-12, -45, 12] }, 8: { spine: [12, -12, 1], head: [-6, 10, 0], armR: [22, 30, 28, 0], blade: [-16, -32, 30] } }[i])]);
 const THRUST = [
   [0, {}],
-  [0.16, { stretch: 0.92, root: [0, -0.11, -0.05], hips: [2, -32, 0], spine: [10, -44, 0], head: [-7, 40, 0], armR: [-25, 22, 96, 0], armL: [44, 24, 70, -6], blade: [4, 4, 30], footR: [0.01, 0, -0.1, 0, 44] }],
-  [0.34, { stretch: 0.89, root: [0, -0.13, -0.1], hips: [3, -38, 0], spine: [12, -52, 0], head: [-8, 47, 0], armR: [-38, 22, 108, 0], armL: [50, 27, 76, -6], blade: [4, 4, 28], footL: [0.006, 0.05, 0.18, 14, 6], footR: [0.01, 0, -0.1, 0, 48] }],
-  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [22, 32, 0], head: [-15, -26, 0], armR: [68, 28, 12, 0], armL: [-52, 28, 20, 0], blade: [8, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36] }],
-  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [28, 38, 0], head: [-18, -32, 0], armR: [73, 29, 10, 0], armL: [-66, 30, 10, 0], blade: [8, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36] }],
-  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [26, 34, 0], head: [-16, -28, 0], armR: [65, 26, 18, 0], armL: [-60, 29, 16, 0], blade: [2, 4, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36] }],
-  [0.84, { stretch: 1.01, root: [0, -0.08, 0.08], hips: [2, -4, 0], spine: [11, -4, 0], head: [-6, 4, 0], armR: [24, 16, 32, 0], armL: [4, 20, 50, 0], blade: [-6, -4, 40], footL: [0.006, 0.05, 0.25, 8, 6], footR: [0.01, 0, -0.1, -10, 36] }],
+  [0.16, { stretch: 0.92, root: [0, -0.11, -0.05], hips: [2, -32, 0], spine: [10, -44, 0], head: [-7, 40, 0], armR: [-25, 22, 96, 0], armL: [44, 24, 70, -6], blade: [4, 4, 30], footR: [0.01, 0, -0.1, 0, 44], shield: [44, 20, 78, -20] }],
+  [0.34, { stretch: 0.89, root: [0, -0.13, -0.1], hips: [3, -38, 0], spine: [12, -52, 0], head: [-8, 47, 0], armR: [-38, 22, 108, 0], armL: [50, 27, 76, -6], blade: [4, 4, 28], footL: [0.006, 0.05, 0.18, 14, 6], footR: [0.01, 0, -0.1, 0, 48], shield: [48, 18, 84, -24] }],
+  [0.42, { stretch: 1.09, root: [0, -0.16, 0.22], hips: [10, 20, 0], spine: [18, 29, 0], head: [-15, -26, 0], armR: [80, 22, 10, -4], armL: [-52, 28, 20, 0], blade: [16, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -40, 36], shield: [6, 30, 78, -28] }],
+  [0.5, { stretch: 1.04, root: [0, -0.2, 0.28], hips: [12, 25, 0], spine: [21, 33, 0], head: [-18, -32, 0], armR: [84, 22, 9, -4], armL: [-66, 30, 10, 0], blade: [17, 2, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -48, 36], shield: [-4, 32, 78, -28] }],
+  [0.66, { stretch: 1, root: [0, -0.19, 0.26], hips: [11, 23, 0], spine: [20, 31, 0], head: [-16, -28, 0], armR: [77, 22, 16, -4], armL: [-60, 29, 16, 0], blade: [10, 4, 20], footL: [0.006, 0, 0.48, 0, 6], footR: [0.01, 0, -0.1, -46, 36], shield: [0, 30, 76, -26] }],
+  [0.84, { stretch: 1.01, root: [0, -0.08, 0.08], hips: [2, -4, 0], spine: [11, -4, 0], head: [-6, 4, 0], armR: [24, 16, 32, 0], armL: [4, 20, 50, 0], blade: [-6, -4, 40], footL: [0.006, 0.05, 0.25, 8, 6], footR: [0.01, 0, -0.1, -10, 36], shield: [14, 26, 64, -14] }],
   [1, {}],
 ];
 // the blade goes up across the body, the blow pushes it and the whole body back, and the knees stop it
 const guard = (arm, side) => [
   [0, {}],
-  [0.15, { stretch: 1.03, root: [0, -0.045, 0.02], hips: [0, -8, 0], spine: [6, -8, 0], head: [-5, 7, 0], armR: arm, armL: [46, 15, 78, 0], blade: [46, side * 0.6, 20], footL: [0.006, 0.035, 0.15, 8, 6] }],
-  [0.28, { stretch: 0.96, root: [0, -0.085, 0.045], hips: [1, -7, 0], spine: [13, -6, 0], head: [-9, 5, 0], armR: [arm[0] + 6, arm[1], arm[2] - 6, 0], armL: [50, 14, 84, 0], blade: [64, side, 0], footL: [0.006, 0, 0.2, 0, 6] }],
-  [0.38, { stretch: 0.91, root: [0, -0.09, -0.1], hips: [-5, -16, 0], spine: [-14, -26, -6], head: [0, 24, 0], armR: [arm[0] - 8, arm[1] + 14, arm[2] + 4, 0], armL: [40, 24, 98, 0], blade: [86, side * 0.7, 0], footL: [0.006, 0.01, 0.2, 20, 6], footR: [0.01, 0, -0.1, 0, 38] }],
-  [0.52, { stretch: 0.92, root: [0, -0.14, -0.075], hips: [0, -14, 0], spine: [5, -20, -3], head: [-4, 18, 0], armR: [arm[0] - 7, arm[1] + 9, arm[2] + 4, 0], armL: [42, 19, 92, 0], blade: [76, side * 0.8, 0], footL: [0.006, 0, 0.2, 0, 6], footR: [0.01, 0, -0.1, 0, 38] }],
-  [0.74, { stretch: 1, root: [0, -0.06, -0.01], hips: [0, -12, 0], spine: [7, -12, 0], head: [-5, 11, 0], armR: [arm[0] - 16, arm[1] + 6, arm[2], 0], armL: [34, 17, 76, 0], blade: [44, side * 0.6, 20], footL: [0.006, 0.02, 0.15, 4, 6] }],
+  [0.15, { stretch: 1.03, root: [0, -0.045, 0.02], hips: [0, -8, 0], spine: [6, -8, 0], head: [-5, 7, 0], armR: arm, armL: [28, 26, 88, -6], blade: [46, side * 0.6, 20], footL: [0.006, 0.035, 0.15, 8, 6] }],
+  [0.28, { stretch: 0.96, root: [0, -0.085, 0.045], hips: [1, -7, 0], spine: [13, -6, 0], head: [-9, 5, 0], armR: [arm[0] + 6, arm[1], arm[2] - 6, 0], armL: [25, 28, 104, -10], blade: [64, side, 0], footL: [0.006, 0, 0.2, 0, 6] }],
+  [0.38, { stretch: 0.91, root: [0, -0.09, -0.1], hips: [-5, -16, 0], spine: [-14, -26, -6], head: [0, 24, 0], armR: [arm[0] - 8, arm[1] + 14, arm[2] + 4, 0], armL: [18, 31, 110, -12], blade: [86, side * 0.7, 0], footL: [0.006, 0.01, 0.2, 20, 6], footR: [0.01, 0, -0.1, 0, 38] }],
+  [0.52, { stretch: 0.92, root: [0, -0.14, -0.075], hips: [0, -14, 0], spine: [5, -20, -3], head: [-4, 18, 0], armR: [arm[0] - 7, arm[1] + 9, arm[2] + 4, 0], armL: [24, 28, 104, -10], blade: [76, side * 0.8, 0], footL: [0.006, 0, 0.2, 0, 6], footR: [0.01, 0, -0.1, 0, 38] }],
+  [0.74, { stretch: 1, root: [0, -0.06, -0.01], hips: [0, -12, 0], spine: [7, -12, 0], head: [-5, 11, 0], armR: [arm[0] - 16, arm[1] + 6, arm[2], 0], armL: [18, 29, 78, -6], blade: [44, side * 0.6, 20], footL: [0.006, 0.02, 0.15, 4, 6] }],
   [1, {}],
 ];
 // the shield goes up, the blow pushes the whole body back, and the knees stop it
@@ -125,8 +127,8 @@ const BLOCK = [
   [0.14, { stretch: 0.94, root: [0, -0.08, -0.02], hips: [0, -14, 0], spine: [13, -12, 0], head: [-7, 12, 0], armR: [-12, 25, 66, 0], armL: [44, 8, 84, -34], blade: [8, -22, 38] }],
   [0.28, { stretch: 0.95, root: [0, -0.13, 0.075], hips: [5, -18, 0], spine: [23, -10, 0], head: [-15, 14, 0], armR: [-34, 30, 92, 0], armL: [72, 4, 86, -50], blade: [26, -24, 36], footL: [0.006, 0, 0.26, 0, 6], footR: [0.01, 0, -0.1, -10, 40] }],
   [0.36, { stretch: 0.95, root: [0, -0.133, 0.082], hips: [5, -18, 0], spine: [24, -10, 0], head: [-16, 14, 0], armR: [-36, 30, 94, 0], armL: [74, 4, 86, -50], blade: [28, -24, 36], footL: [0.006, 0, 0.26, 0, 6], footR: [0.01, 0, -0.1, -11, 40] }],
-  [0.43, { stretch: 0.88, root: [0, -0.14, -0.105], hips: [-6, -26, 0], spine: [-15, -30, -6], head: [2, 31, 0], armR: [-22, 50, 90, -10], armL: [66, 8, 100, -46], blade: [42, -32, 38], footL: [0.006, 0.01, 0.26, 24, 6], footR: [0.01, 0, -0.1, 0, 42] }],
-  [0.55, { stretch: 0.89, root: [0, -0.18, -0.085], hips: [0, -24, 0], spine: [6, -24, -2], head: [-6, 27, 0], armR: [-22, 42, 88, -10], armL: [64, 6, 98, -50], blade: [26, -29, 38], footL: [0.006, 0, 0.26, 0, 6], footR: [0.01, 0, -0.1, 0, 42] }],
+  [0.43, { stretch: 0.88, root: [0, -0.14, -0.105], hips: [-6, -26, 0], spine: [-15, -30, -6], head: [2, 31, 0], armR: [-24, 38, 82, -6], armL: [66, 8, 100, -46], blade: [18, -28, 32], footL: [0.006, 0.01, 0.26, 24, 6], footR: [0.01, 0, -0.1, 0, 42] }],
+  [0.55, { stretch: 0.89, root: [0, -0.18, -0.085], hips: [0, -24, 0], spine: [6, -24, -2], head: [-6, 27, 0], armR: [-21, 35, 80, -6], armL: [64, 6, 98, -50], blade: [14, -26, 32], footL: [0.006, 0, 0.26, 0, 6], footR: [0.01, 0, -0.1, 0, 42] }],
   [0.74, { stretch: 0.97, root: [0, -0.1, 0], hips: [1, -17, 0], spine: [12, -17, 0], head: [-8, 18, 0], armR: [-14, 28, 72, 0], armL: [54, 8, 86, -44], blade: [6, -23, 38], footL: [0.006, 0, 0.26, 0, 6], footR: [0.01, 0, -0.1, 0, 38] }],
   [0.88, { stretch: 1.01, root: [0, -0.05, 0], spine: [8, -18, 0], armR: [-7, 25, 48, 0], armL: [32, 15, 72, -20], footL: [0.006, 0.03, 0.16, 4, 6], blade: [-10, -20, 40] }],
   [1, {}],
@@ -136,11 +138,11 @@ const CAST = [
   [0, {}],
   [0.15, { stretch: 0.93, root: [0, -0.1, -0.02], hips: [2, -12, 0], spine: [18, -10, 0], head: [2, 8, 0], armR: [-12, 29, 58, 0], armL: [34, 0, 112, 0], blade: [2, -24, 38] }],
   [0.32, { stretch: 1.04, root: [0, -0.045, -0.08], hips: [-4, 6, 0], spine: [-9, 26, 0], head: [-2, -24, 0], armR: [-16, 34, 74, 0], armL: [6, 20, 132, 0], blade: [18, -12, 36], footL: [0.006, 0.06, 0.13, 14, 6], footR: [0.01, 0, -0.1, 0, 36] }],
-  [0.42, { stretch: 1.06, root: [0, -0.035, -0.095], hips: [-5, 9, 0], spine: [-13, 32, 0], head: [0, -29, 0], armR: [-20, 36, 82, 0], armL: [-4, 24, 136, 0], blade: [24, -8, 36], footL: [0.006, 0.1, 0.2, 18, 6], footR: [0.01, 0, -0.1, 0, 36] }],
-  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-40, 38, 96, 0], armL: [96, -2, 2, 0], blade: [24, -44, 36], handL: [-44, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40] }],
-  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-46, 38, 98, 0], armL: [92, -2, 8, 0], blade: [18, -48, 36], handL: [-50, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40] }],
-  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-38, 36, 92, 0], armL: [86, 0, 16, 0], blade: [16, -44, 36], handL: [-42, 0, 0], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40] }],
-  [0.88, { stretch: 1.02, root: [0, -0.06, 0.05], hips: [2, -18, 0], spine: [10, -24, 0], head: [-6, 22, 0], armR: [-12, 28, 56, 0], armL: [44, 14, 54, 0], blade: [-6, -26, 38], footL: [0.006, 0.05, 0.22, 6, 6], footR: [0.01, 0, -0.1, -6, 36] }],
+  [0.42, { stretch: 1.06, root: [0, -0.035, -0.095], hips: [-5, 9, 0], spine: [-13, 32, 0], head: [0, -29, 0], armR: [-20, 36, 82, 0], armL: [-4, 24, 136, 0], blade: [24, -8, 36], footL: [0.006, 0.1, 0.2, 18, 6], footR: [0.01, 0, -0.1, 0, 36], open: [0, 0.4] }],
+  [0.5, { stretch: 1.05, root: [0, -0.13, 0.14], hips: [8, -32, 0], spine: [22, -46, 0], head: [-15, 46, 0], armR: [-40, 38, 96, 0], armL: [96, -2, 2, 0], blade: [24, -44, 36], handL: [0, 78, -50], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -26, 40], open: [0, 1] }],
+  [0.6, { stretch: 0.97, root: [0, -0.155, 0.16], hips: [9, -34, 0], spine: [26, -50, 0], head: [-17, 50, 0], armR: [-46, 38, 98, 0], armL: [92, -2, 8, 0], blade: [18, -48, 36], handL: [0, 80, -56], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -32, 40], open: [0, 1] }],
+  [0.74, { stretch: 0.98, root: [0, -0.145, 0.15], hips: [8, -32, 0], spine: [23, -46, 0], head: [-15, 46, 0], armR: [-38, 36, 92, 0], armL: [86, 0, 16, 0], blade: [16, -44, 36], handL: [0, 72, -46], footL: [0.006, 0, 0.36, 0, 6], footR: [0.01, 0, -0.1, -28, 40], open: [0, 0.9] }],
+  [0.88, { stretch: 1.02, root: [0, -0.06, 0.05], hips: [2, -18, 0], spine: [10, -24, 0], head: [-6, 22, 0], armR: [-12, 28, 56, 0], armL: [44, 14, 54, 0], blade: [-6, -26, 38], footL: [0.006, 0.05, 0.22, 6, 6], footR: [0.01, 0, -0.1, -6, 36], open: [0, 0.3], handL: [0, 20, -10] }],
   [1, {}],
 ];
 // ---------- the same blows with a long weapon ----------
@@ -235,7 +237,7 @@ const MOTIONS = {
   idle: { duration: 1500, rate: 0.6, loop: true, pose: idle, wind: 0 },
   walk: { duration: 800, loop: true, pose: walk, wind: 9, way: way(WALK) },
   run: { duration: 540, rate: 1.1, loop: true, pose: run, wind: 38, way: way(RUN), effects: { steps: [[0, 'L'], [0.5, 'R']] } },
-  attack: { duration: 720, rate: 1.15, keys: ATTACK, event: { time: 0.46, at: 'weapon' }, staff: { keys: STAFFATTACK }, effects: { trail: [0.37, 0.58] } },
+  attack: { duration: 720, rate: 1.15, keys: ATTACK, by: { yaws: [180], keys: ATTACKBACK }, event: { time: 0.46, at: 'weapon' }, staff: { keys: STAFFATTACK }, effects: { trail: [0.37, 0.58] } },
   thrust: { duration: 700, rate: 1.15, keys: THRUST, event: { time: 0.43, at: 'weapon', along: 1 }, staff: { keys: STAFFTHRUST }, effects: { pierce: 0.42, hit: { time: 0.43, at: 1, size: 0.48, sparks: 12, tilt: 10 } } },
   cast: { duration: 900, keys: CAST, event: { time: 0.5, at: 'hand.L' }, staff: { keys: STAFFCAST, event: { time: 0.59, at: 'weapon', along: 1 } } },
   // seen from the left front, a blade that crosses the body points to the camera: there the guard is upright
@@ -304,15 +306,25 @@ function motion(def, name) {
   if (def.rest) check(def.rest, 'rest'); if (typeof def.pose === 'function') check(def.pose(0, 0, {}), 'pose');
   // a movement that turns the hand does not say where the weapon points
   const hand = def.keys && def.keys.some((k) => k[1].handR) && !def.keys.some((k) => k[1].blade), rest = Object.assign({}, STAND, hand ? { blade: null } : {}, def.rest);
+  // an arm with a shield has keys of its own: it covers the body while the other one strikes
+  const arms = new Map(), armed = (keys, shield) => {
+    if (!keys.some((k) => k[1].shield)) return keys;
+    const id = arms.get(keys) || [null, null], i = shield ? 1 : 0; arms.set(keys, id);
+    return id[i] || (id[i] = keys.map(([t, p]) => { const q = Object.assign({}, p); if (shield && q.shield) q.armL = q.shield; delete q.shield; return [t, q]; }));
+  };
   const raw = (t, yaw, has) => {
     const h = has || {}, base = h.staff && (rest.blade || own) ? Object.assign({}, rest, staffRest(yaw, h)) : rest;
     if (def.pose) return whole(def.pose(t, yaw, h), base);
-    return turn.poseAt(h.staff && own ? staffKeys(yaw) : def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, t, def.loop, base);
+    return turn.poseAt(armed(h.staff && own ? staffKeys(yaw) : def.by && def.by.yaws.includes(same(yaw)) ? def.by.keys : def.keys, h.shield && !h.staff), t, def.loop, base);
   };
   let cape = def.cape, hair = def.hair;
   const at = (t, yaw, has) => { const p = raw(t, yaw || 0, has); if (!p.cape) { cape = cape || cloth((v) => raw(v, 0), def); p.cape = cape(t); } if (!p.hair) { hair = hair || swing((v) => raw(v, 0), def); p.hair = hair(t); } p.grip = [has && has.weapon ? 1 : 0, has && has.staff && p.hold && p.left ? p.left[0] : 0, has && has.staff ? 1 : 0]; if (has && has.staff && p.hold) { const M = turn.camera(turn.turned(yaw || 0, p), 0); p.tool = has.staff; p.girth = has.girth; p.eye = [M[6], M[7], M[8]]; } return p; };
-  /** Number of frames and their times for a wanted speed. */
-  const frames = (fps) => { const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))); return { count: n, ms: Math.max(1, Math.round(def.duration / n)), times: Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1))) }; };
+  /** Number of frames and their times for a wanted speed. The frame of the event shows the very moment of the blow, and not the one just before or after it. */
+  const frames = (fps) => {
+    const n = Math.max(def.loop ? 4 : 2, Math.round((def.duration / 1000) * fps * (def.rate || 1))), times = Array.from({ length: n }, (_, i) => (def.loop ? i / n : i / (n - 1)));
+    if (!def.loop && def.event) { const i = Math.round(def.event.time * (n - 1)); if (i > 0 && i < n - 1) times[i] = def.event.time; }
+    return { count: n, ms: Math.max(1, Math.round(def.duration / n)), times };
+  };
   if (def.staff && !(Array.isArray(staffKeys(0)) && staffKeys(0).length)) fail('staff needs keys: [[time, pose], ...]');
   return { name, duration: def.duration, loop: !!def.loop, hold: def.hold || 0, effects: def.effects || null, event: def.event || null, way: def.way || 0, staff: def.staff || null, at, frames };
 }

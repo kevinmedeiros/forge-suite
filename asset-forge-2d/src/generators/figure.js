@@ -510,7 +510,7 @@ function create(spec) {
     if (!radius) { const more = clamp(rig.hand[1] - base.ty(base.r.hand) - hands.shape(o).out, 0, 0.014 * u); o.at[0] += (more * (o.at[0] - o.wrist[0])) / (J[1] - rig.hand[1]); o.at[1] -= more; } // an empty fist ends where the drawn hand ends
     return o;
   };
-  const fistOf = (g, S, radius) => hands.fist(Object.assign(handOf(g, S, radius), { inks: once('inks:' + g.name + S, () => inksOf(g, S)), flat: LOOK.flat, pixels: HEIGHT, fine: Math.max(2, Math.ceil(HEIGHT / 100)) }));
+  const fistOf = (g, S, radius, open) => hands.fist(Object.assign(handOf(g, S, radius), { open, inks: once('inks:' + g.name + S, () => inksOf(g, S)), flat: LOOK.flat, pixels: HEIGHT, fine: Math.max(2, Math.ceil(HEIGHT / 100)) }));
   const LR = ['L', 'R'], bare = (g) => g === base, built = new Map(), once = (key, fn) => { let v = built.get(key); if (!v) built.set(key, (v = fn())); return v; };
   // can the hand close around each weapon? It is better to know it before the pictures are made
   for (const [name, e] of Object.entries(items)) {
@@ -532,9 +532,10 @@ function create(spec) {
     gloves: (g, end, held) => LR.flatMap((S) => {
       const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), joint = T.B['hand.' + S], closed = (pose) => !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > (S === 'R' ? 0.5 : 0.95) /* the left one closes when it is there */, kindOf = (pose) => (pose.grip[2] ? 'staff' : 'weapon');
       arm.mesh.bone.forEach((b, i, all) => { if (b === joint) all[i] = T.B['fore.' + S]; }); // the cuff stays on the arm when the wrist bends: the hand has its own shape
-      const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, (name === 'palm' ? 'hand.' : 'grip.') + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
+      const fist = (radius, when, open) => fistOf(g, S, radius, open).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, (name === 'palm' ? 'hand.' : 'grip.') + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
       const kinds = (S === 'R' ? ['weapon', 'staff'] : ['staff']).filter((k) => held[k]); // around a sword and around a staff: each one as thick as it is
-      return [arm, ...fist(0, (pose) => !closed(pose) || !kinds.includes(kindOf(pose))), ...kinds.flatMap((k) => fist(held[k], (pose) => closed(pose) && kindOf(pose) === k))];
+      const free = (pose) => !closed(pose) || !kinds.includes(kindOf(pose)), stage = (pose) => { const v = pose.open ? pose.open[S === 'R' ? 0 : 1] : 0; return v < 0.2 ? 0 : v < 0.7 ? 1 : 2; }; // a fist, half open and open
+      return [arm, ...[0, 0.5, 1].flatMap((open, i) => fist(0, (pose) => free(pose) && stage(pose) === i, open)), ...kinds.flatMap((k) => fist(held[k], (pose) => closed(pose) && kindOf(pose) === k))];
     }),
     legs: (g, end) => {
       if (g.robe && !base.robe) g = base; // the drawing does not show these legs: the body has them

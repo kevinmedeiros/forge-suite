@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const { figure } = require('../src/index');
 const motions = require('../src/generators/motions');
 const turn = require('../src/generators/turnaround');
+const hand = require('../src/generators/hand');
 const { sheet, objects, shield } = require('../test-helpers/mannequin');
 
 const body = sheet({ height: 400 }), sword = (more) => Object.assign({ kind: 'weapon', image: objects(), index: 0 }, more);
@@ -80,4 +81,27 @@ test('an arm in front of a chest of the same colour has a line around it', () =>
   const c = figure.create({ height: 128, body: sheet({ height: 400 }), motions: { rest: { duration: 400, keys: [[0, { armL: [40, 0, 75, -45], armR: [0, 50, 0, 0] }]] } } });
   const im = c.still({ animation: 'rest', direction: 's' }), light = (x, y) => { const i = (Math.round(c.ground - y * 128) * im.width + Math.round(im.width / 2 + x * 128)) * 4; return im.data[i] + im.data[i + 1] + im.data[i + 2]; };
   for (const x of [-10, 0, 5]) { const down = Array.from({ length: 10 }, (_, i) => light(x / 128, 0.6 - i / 128)), dark = Math.min(...down); assert.ok(dark < 0.42 * Math.max(...down), `column ${x}: ${down.join(' ')}`); }
+});
+
+test('the frame of a blow shows the very moment, at any speed', () => {
+  for (const name of ['attack', 'thrust', 'cast', 'parry', 'block']) { const m = motions.motion(motions.MOTIONS[name], name); for (const fps of [8, 12, 20, 30]) { const { times } = m.frames(fps); assert.ok(times.includes(m.event.time), name + ' ' + fps); assert.ok(times.every((t, i) => !i || t > times[i - 1]), name + ' ' + fps + ': ' + times); } }
+});
+
+test('a hand opens for a spell: the fingers go on from the wrist, apart, and it is the same hand', () => {
+  const o = { side: 1, wrist: [0.17, 0.53, 0], at: [0.18, 0.49, 0], radius: 0, wide: 0.05, deep: 0.03, broad: 0.04, inks: Object.fromEntries(['palm', 'finger', 'tip'].map((k) => [k, [[20, 20, 20], [90, 60, 50], [180, 130, 110], [230, 180, 150]]])), pixels: 256, fine: 1 };
+  const size = (open) => { const all = hand.fist(Object.assign({ open }, o)), y = [], z = []; for (const { name, mesh } of all) if (/finger/.test(name)) for (let i = 0; i < mesh.pos.length; i += 3) { assert.ok(Number.isFinite(mesh.pos[i])); y.push(mesh.pos[i + 1]); z.push(mesh.pos[i + 2]); } return [all.length, 0.49 - Math.min(...y), Math.max(...z) - Math.min(...z)]; };
+  const fist = size(0), half = size(0.5), flat = size(1);
+  assert.equal(fist[0], flat[0]); assert.ok(flat[1] > fist[1] * 1.8 && half[1] > fist[1] && half[1] < flat[1], 'longer: ' + [fist[1], half[1], flat[1]]); assert.ok(flat[2] > fist[2] * 1.15, 'wider: ' + [fist[2], flat[2]]);
+  const c = make(), at = (t) => c.motion('cast').at(t, 0, {}).open[1]; assert.ok(at(0) === 0 && at(0.5) === 1 && at(1) === 0);
+});
+
+test('an arm with a shield stays at the side in a blow, and a movement can say where', () => {
+  const c = make({ motions: { push: { duration: 400, keys: [[0, { armL: [0, 0, 0, 0], shield: [80, 0, 40, 0] }]] } } }), arm = (name, t, shield) => c.motion(name).at(t, 0, { weapon: true, shield });
+  assert.deepEqual([arm('push', 0, true).armL, arm('push', 0, false).armL, arm('push', 0, true).shield], [[80, 0, 40, 0], [0, 0, 0, 0], undefined]);
+  for (const name of ['attack', 'thrust']) for (let i = 0; i <= 20; i++) { const b = turn.posed(c.rig, arm(name, i / 20, true)), J = c.rig.hand, h = b[turn.B['hand.L']], e = b[turn.B.head].at, p = turn.add(turn.apply(h.M, [Math.abs(J[0]), J[1], J[2]]), h.T); assert.ok(p[1] < e[1], name + ' ' + i / 20 + ': the shield is not behind the head'); }
+});
+
+test('a blow that is seen from behind is not hidden by the back', () => {
+  const c = figure.create({ height: 64, body, items: { sword: sword() } }), [x, y, z] = c.rig.hand;
+  for (const t of [0.46, 0.55, 0.7]) { const b = turn.posed(c.rig, c.motion('attack').at(t, 180, { weapon: true }))[turn.B.tool], point = turn.add(turn.apply(b.M, [-x, y, z + 0.48]), b.T); assert.ok(point[0] < -0.3, 'the point is beside the body: ' + point[0].toFixed(2)); }
 });

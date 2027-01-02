@@ -331,7 +331,7 @@ test('a shield turns with the arm, and the blow lands on it', () => {
   assert.ok(see('sw') > 150 && see('w') > 150 && see('s') > 70, 'its front: ' + [see('sw'), see('w'), see('s')]);
   assert.ok(see('e') < see('w') * 0.3, 'from the other side there is only the back');
   assert.ok(see('s', 'block', 0.4) > see('s') * 1.3, 'it goes up in front of the body');
-  const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: e.frame / (r.manifest.animations.block.frames - 1), direction: d });
+  const o = { directions: ['s', 'e', 'n', 'w'], animations: ['block'], fps: 5 }, r = c.render(Object.assign({ outfit }, o)), e = r.manifest.animations.block.event, im = (d) => c.still({ outfit, animation: 'block', time: 0.4, direction: d });
   for (const d of ['s', 'w']) { const p = im(d), i = ((c.ground + e.points[d][1]) * p.width + Math.round(c.size / 2) + e.points[d][0]) * 4; assert.ok([-2, 0, 2].some((x) => p.data[i + x * 4 + 2] > p.data[i + x * 4] + 50), d + ': the point is on the shield'); }
   const L = c.layers(o).manifest; assert.equal(L.layers.item_wall.slot, 'shield'); assert.deepEqual(L.order.s.slice(-2), ['shield', 'shield+']); assert.equal(L.order.e[0], 'shield'); assert.ok(L.layers.item_wall.animations.block.effects && L.layers.item_wall.animations.block.event);
   const plain = { directions: 1, fps: 4, view: 'side' }; assert.ok(c.render(Object.assign({ outfit }, plain)).manifest.animations.block, 'with a shield'); assert.ok(!c.render(plain).manifest.animations.block && !hero().render(plain).manifest.animations.block, 'without one');
@@ -356,8 +356,8 @@ test('the manifest says when and where a blow lands', () => {
   const c = hero(), r = c.render({ outfit: { items: ['sword'] }, animations: ['attack', 'cast', 'walk'], directions: ['s', 'e', 'w'], fps: 12 }), A = r.manifest.animations;
   assert.equal(A.walk.event, undefined);
   for (const [name, wanted] of [['attack', 0.46], ['cast', 0.5]]) {
-    const time = A[name].event.frame / (A[name].frames - 1);
-    near(time, wanted, 0.07, name);
+    near(A[name].event.frame / (A[name].frames - 1), wanted, 0.07, name);
+    const time = wanted; // that frame shows the very moment
     assert.deepEqual(Object.keys(A[name].event.points), ['s', 'e', 'w']);
     for (const d of ['s', 'e', 'w']) { // the point is on the hand or on the blade
       const im = c.still({ outfit: { items: ['sword'] }, animation: name, time, direction: d }), [x, y] = A[name].event.points[d]; let n = 0;
