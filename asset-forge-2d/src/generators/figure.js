@@ -216,7 +216,7 @@ function weaponOf(spec, name, rig, inks) {
   const held = []; for (let t = grip - 0.03; t <= grip + 0.03; t += 0.01) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; if (q.length) held.push(q.reduce((a, e) => (Math.abs(e[0] + e[1] - 2 * mid) < Math.abs(a[0] + a[1] - 2 * mid) ? e : a))); }
   const offset = held.length ? median(held.map((e) => (e[0] + e[1]) / 2)) - mid : 0, off = Math.abs(offset) * s > 0.004 ? offset : 0;
   const at = [-J[0], J[1], J[2]], tip = [at[0], at[1], at[2] + grip * length], heel = [at[0], at[1], at[2] + (grip - (staff ? 1 : guard)) * length];
-  const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || (staff ? 1.5 : 1)), (a, t, d) => [at[0] + d, at[1] + (a - off) * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'tool'), group: GROUP.weapon, bone: 'tool', hangs: true }));
+  const build = (pixels) => carve(o, pixels * length, (t) => (t < guard - 0.04 ? 0.0075 * (staff ? 1 : lerp(0.3, 1, smooth(0, 0.16, t))) /* a blade is thin at its point */ : t < guard + 0.03 ? 0.013 : 0.011) * (spec.thick || (staff ? 1.5 : 1)), (a, t, d) => [at[0] + d, at[1] + (a - off) * s * 1.08, at[2] + (grip - t) * length]).map((mesh) => ({ mesh: T.attach(rig, mesh, 'tool'), group: GROUP.weapon, bone: 'tool', hangs: true }));
   // how thick the handle is where the hand is, to close the fingers around it
   let handle = 0, rows = 0, full = 0; for (let t = grip - 0.02 / length; t <= grip + 0.02 / length; t += 0.008 / length) { const q = t >= 0 && t <= 1 ? T.runs(o.full, Math.round(lerp(b[1], b[3] - 1, t)), b[0], b[2]) : []; rows++; if (q.length) { full++; const e = q.reduce((a, v) => (Math.abs(v[0] + v[1] - 2 * (mid + offset)) < Math.abs(a[0] + a[1] - 2 * (mid + offset)) ? v : a)); handle = Math.max(handle, ((e[1] - e[0]) / 2) * s * 1.08); } }
   return { kind: 'weapon', object: o, build, tip, heel, length, staff, grips: full / rows, handle: Math.max(handle, 0.011 * (spec.thick || (staff ? 1.5 : 1))), below: (1 - grip) * length };
@@ -470,9 +470,9 @@ function create(spec) {
   const SHAPE = SOFT ? Math.min(HEIGHT, 128) : HEIGHT, columns = Math.max(36, Math.ceil(SHAPE * (LOOK.flat ? 1.2 : 0.75))), make = (g, kind, s) => {
     const S = kind.slice(-1), U = g.r.U, arm = kind[0] === 'a', leg = kind[0] === 'l', over = U * (arm ? 0.019 : 0.013);
     const shape = arm ? { front: g.front.arm(S, over), back: g.back.arm(S, over), side: g.armSide(S), round: 2.3, sides: { [S]: 1 } }
-      : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden }
+      : leg ? { front: g.front.leg(S), back: g.back.leg(S), side: g.legSide(S), round: 2.3, sides: { [S]: 1 }, hidden: g.hidden, level: SOFT }
       : kind === 'head' ? { front: g.front.neck(s.wide || g.H), back: g.back.neck(s.wide || g.H), side: g.profile, round: 2.2, sides: { L: 1, R: 1 } }
-      : { front: g.front.torso(over), back: g.back.torso(over), side: g.skirt, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden, hem: g.robe && g.robe.hem, even: g.robe && g.robe.even, hemEdge: U * 0.009 };
+      : { front: g.front.torso(over), back: g.back.torso(over), side: g.skirt, round: 2.7, sides: { L: 1, R: 1 }, hidden: g.hidden, level: SOFT && !g.robe, hem: g.robe && g.robe.hem, even: g.robe && g.robe.even, hemEdge: U * 0.009 };
     const o = Object.assign({ rig: g.rig, img: small(g), columns }, shape, s), px = (v) => v * g.H;
     o.from = s.fromY != null ? s.fromY : g.py(s.from); o.to = s.toY != null ? s.toY : g.py(s.to); o.capFrom = s.capFrom ? px(s.capFrom) : 0; o.capTo = s.capTo ? px(s.capTo) : 0;
     const tall = Math.abs(o.from - o.to) / g.H;
@@ -568,6 +568,9 @@ function create(spec) {
     return { slots: out, parts: Object.values(out).flat(), girth: w && w[1].staff ? once('girth:' + want.chest + ':' + want.legs, () => T.girth(rig, out.chest.slice(0, 1).map((q) => q.mesh), out.legs.map((q) => q.mesh))) : null, wide: once('wide:' + want.chest, () => wideOf([want.chest])), weapon: w ? w[1] : null, shield: sh ? sh[1] : null, tones: inked };
   };
 
+  // the size of the body alone, whatever it wears: the arms go around it in the same way in every layer
+  let around; Object.defineProperty(rig, 'body', { get: () => around || (around = (() => { const d = dress({}).slots; return T.girth(rig, d.chest.slice(0, 1).map((q) => q.mesh), d.legs.map((q) => q.mesh), true); })()) });
+
   // room for the longest weapon in any direction; the sheets are cut to what is really used
   const reach = Math.max(0.57, ...Object.values(items).map((e) => e.length || 0)), ABOVE = 1.24 + reach, SIZE = 2 * Math.ceil((HEIGHT * Math.max(1.4 + 2 * reach, ABOVE + 0.74 + 0.94 * reach)) / 2) /* even: the anchor is a whole pixel */, GROUND = Math.round(HEIGHT * ABOVE);
   const camera = (view) => (typeof view === 'number' ? view : pick(VIEWS, view == null ? 'rpg' : view, 'view'));
@@ -575,7 +578,7 @@ function create(spec) {
   const groundOf = (pose, yaw, pitch, bent) => T.place(dress({}).parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, bent }).low;
   const SAMPLES = SOFT ? { soft: true, ss: HEIGHT > 320 ? 2 : 3 } : {};
   const shoot = (d, pose, yaw, pitch) => T.frame(d.parts, { rig, pose, yaw, pitch, height: HEIGHT, size: SIZE, ground: GROUND, low: pose.footL || pose.footR ? null : groundOf(pose, yaw, pitch), tones: d.tones, ...SAMPLES });
-  const look = (o) => Object.assign({ colors: SOFT ? 0 : 64, line: [22, 17, 20] }, SOFT ? { width: Math.max(0.75, HEIGHT / 256) } : {}, LOOK.style, o && o.style);
+  const look = (o) => Object.assign({ colors: SOFT ? 0 : 64, line: [22, 17, 20] }, SOFT ? { width: Math.max(0.75, HEIGHT / 256), skin: [GROUP.head, GROUP.torso] } : {}, LOOK.style, o && o.style);
   /** The finished picture of a frame, with its lines and, when there is a palette, only its colours. */
   const done = (fr, style, pal) => { const im = T.finish(fr, style); if (pal) T.limit(im, pal); return LOOK.flat ? T.tidy(im, fr) : im; };
   /** The colours of a figure. A third of them is for the head: a face is small, and alone it would lose its colours to the clothes. */

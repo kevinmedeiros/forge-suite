@@ -58,3 +58,26 @@ test('the sheets of a shorter staff have the same hands as those of the longest 
   const one = make({ items: staffs() }).layers(o), two = make({ items: staffs({ cane: sword({ length: 0.9, staff: true }) }) }).layers(o), name = 'chest_body_idle_staff.png';
   assert.ok(two.files['item_cane_idle_staff.png']); assert.deepEqual(two.files[name].data, one.files[name].data);
 });
+
+test('a free hand goes around the hips, however wide they are', () => {
+  for (const grow of [0, 0.035, 0.045]) {
+    const c = figure.create({ height: 32, body: sheet({ height: 400, grow, arm: 20 }) }), J = c.rig.joints, body = c.rig.body;
+    for (const name of ['idle', 'walk', 'run', 'attack', 'thrust', 'hurt']) for (const S of ['L', 'R']) for (let i = 0; i <= 16; i++) {
+      const bones = turn.posed(c.rig, c.motion(name).at(i / 16, 0, { weapon: S === 'R' })), at = (bone, p) => { const b = bones[turn.B[bone + '.' + S]]; return turn.add(turn.apply(b.M, [Math.abs(p[0]) * (S === 'L' ? 1 : -1), p[1], p[2]]), b.T); };
+      const way = turn.wayOut(body, bones, at('fore', J.elbow), at('hand', c.rig.hand)), deep = way ? Math.hypot(...way) : 0;
+      assert.ok(deep < 0.016 /* of a margin of 0.028 */, `${name} ${S} ${(i / 16).toFixed(2)}, clothes ${grow} wider: ${deep.toFixed(3)} inside`);
+    }
+  }
+});
+
+test('what the arm hides in the side view has the tone that is seen beside it', () => {
+  const N = 64, rows = 30, make = (hidden) => { const paint = new Float32Array(N * rows * 4), under = new Uint8Array(N * rows); for (let i = 0; i < N * rows; i++) { const j = i % N, in1 = j >= 20 && j < 34; paint.set(in1 ? hidden : [180, 190, 200, 255], i * 4); under[i] = in1 ? 1 : 0; } turn.level(paint, under, N); return [...paint.slice((15 * N + 27) * 4, (15 * N + 27) * 4 + 3)]; };
+  make([60, 63, 67, 255]).forEach((v, e) => assert.ok(Math.abs(v - [180, 190, 200][e]) < 12, 'the same metal in shadow: ' + v)); // the front view has a shadow there
+  assert.deepEqual(make([150, 40, 30, 255]).map(Math.round), [150, 40, 30], 'a red cloth stays as it was drawn');
+});
+
+test('an arm in front of a chest of the same colour has a line around it', () => {
+  const c = figure.create({ height: 128, body: sheet({ height: 400 }), motions: { rest: { duration: 400, keys: [[0, { armL: [40, 0, 75, -45], armR: [0, 50, 0, 0] }]] } } });
+  const im = c.still({ animation: 'rest', direction: 's' }), light = (x, y) => { const i = (Math.round(c.ground - y * 128) * im.width + Math.round(im.width / 2 + x * 128)) * 4; return im.data[i] + im.data[i + 1] + im.data[i + 2]; };
+  for (const x of [-10, 0, 5]) { const down = Array.from({ length: 10 }, (_, i) => light(x / 128, 0.6 - i / 128)), dark = Math.min(...down); assert.ok(dark < 0.42 * Math.max(...down), `column ${x}: ${down.join(' ')}`); }
+});

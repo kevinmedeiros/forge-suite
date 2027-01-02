@@ -250,10 +250,33 @@ function ring(n, hx, hz, N) {
 const PAINTS = ['front', 'side', 'both'];
 
 /**
+ * The tone of what the arm covers in the side view, made equal to the one that is seen beside the arm: that paint comes from the front or the back view, where the
+ * same place can lie in shadow. paint: colours of the side view, one row after another; under: 1 where the arm covers the surface.
+ */
+function level(paint, under, N) {
+  const rows = under.length / N, light = (i) => paint[i * 4] * 0.3 + paint[i * 4 + 1] * 0.59 + paint[i * 4 + 2] * 0.11, near = Math.max(2, Math.round(N * 0.035)), runs1 = [];
+  const mean = (r, j, way, skip) => { let R = 0, G = 0, B = 0, n = 0; for (let e = skip; e < skip + near; e++) { const i = r * N + (((j + way * e) % N) + N) % N; if (!paint[i * 4 + 3] || under[i] !== (skip ? 0 : 1)) continue; R += paint[i * 4]; G += paint[i * 4 + 1]; B += paint[i * 4 + 2]; n++; } return n ? [R / n, G / n, B / n, n / near] : null; };
+  for (let r = 0; r < rows; r++) for (let j = 0; j < N; j++) {
+    if (!under[r * N + j] || under[r * N + ((j + N - 1) % N)]) continue; // where a covered place begins
+    let n = 1; while (n < N && under[r * N + ((j + n) % N)]) n++;
+    const run = { r, j, n, ends: [] };
+    for (const [edge, way] of [[j, -1], [j + n - 1, 1]]) {
+      const own = mean(r, edge, -way, 0), seen = mean(r, edge, way, 2), lum = (c) => c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11 + 4; let e = [0, 0];
+      if (own && seen) { const a = lum(own), b = lum(seen), far = Math.hypot(own[0] / a - seen[0] / b, own[1] / a - seen[1] / b, own[2] / a - seen[2] / b); e = [Math.log(clamp(b / a, 0.4, 3)), seen[3] * (1 - smooth(0.25, 0.5, far))]; } // another material says nothing
+      run.ends.push(e);
+    }
+    runs1.push(run);
+  }
+  const reach1 = Math.max(2, Math.round(rows * 0.05)), key = (q) => (q.j + q.n / 2) % N, out = runs1.map((q) => q.ends.map((_, k) => { let v = 0, w = 0; for (const o of runs1) { const d = Math.abs(o.r - q.r); if (d > reach1 || Math.abs(key(o) - key(q)) > N * 0.2) continue; const f = o.ends[k][1] * (1 - d / (reach1 + 1)); v += o.ends[k][0] * f; w += f; } return [w ? v / w : 0, Math.min(1, w / (reach1 * 0.35))]; }));
+  runs1.forEach((q, n) => { const [a, b] = out[n]; for (let e = 0; e < q.n; e++) { const t = q.n > 1 ? e / (q.n - 1) : 0.5, wa = a[1] * (1 - t) + 1e-3, wb = b[1] * t + 1e-3, k = Math.exp(((a[0] * wa + b[0] * wb) / (wa + wb)) * Math.max(a[1] * (1 - t), b[1] * t, Math.min(a[1], b[1]))), i = (q.r * N + ((q.j + e) % N)) * 4; if (light(i / 4) > 0 || k !== 1) for (let c = 0; c < 3; c++) paint[i + c] = Math.min(255, paint[i + c] * k); } });
+}
+
+/**
  * A closed surface made of horizontal slices. Every slice is a rounded rectangle: its width comes from the front view and
  * its depth from the side views. All the measures are pixels of the sheet.
  * s: { rig, img, from, to, rows, columns, front(y), back(y), side(y): [first, last] of the slice in each view, sides: { L, R },
  *      round, grow, edge, clampY: [lowest, highest], hidden(side, x, y): true when something covers that point of the side view,
+ *      level: true to give that place the tone of what is seen beside it,
  *      paintY(y): row that gives the colour, when it is not the same one,
  *      diagonal: { sheet, top, bottom, views: { se, ne, nw, sw } }: a second sheet that paints the diagonal directions,
  *      capFrom, capTo: height of the rounded end (pixels), keep(u, v, y), drop(r, g, b, u, v, y),
@@ -269,7 +292,7 @@ function tube(s) {
   if (s.capTo) for (let i = CAP - 1; i >= 0; i--) { const a = (i / CAP) * (Math.PI / 2); slices.push([s.to, Math.max(0.02, Math.sin(a)), sign * s.capTo * Math.cos(a)]); }
   const rows = slices.length - 1, count = slices.length * N;
   const pos = new Float32Array(count * 3), paint = PAINTS.map(() => new Float32Array(count * 4)), c = [0, 0, 0, 0], a = [0, 0, 0, 0], grow = 1 + (s.grow || 0);
-  const k = img.scale, read = (x, y) => sample(img, x * k, y * k, c);
+  const k = img.scale, read = (x, y) => sample(img, x * k, y * k, c), under = s.hidden && s.level ? new Uint8Array(count) : null;
   for (let r = 0; r <= rows; r++) {
     const [Y, size, off] = slices[r], cy = s.clampY ? clamp(Y, s.clampY[0], s.clampY[1]) : Y;
     const f = s.front(cy), b = s.back(cy), d = s.side(cy), y = (rig.base - Y - off) / rig.height;
@@ -301,18 +324,20 @@ function tube(s) {
       let side = s.sides[S];
       if (side) {
         const e = 1 - (clamp(v, -mz, mz) + 1) / 2;
-        if (s.hidden && s.hidden(S, lerp(pd[0], pd[1], e), q0)) side = false; else at(S === 'L' ? 'left' : 'right', s.side, e, S !== 'L');
+        if (s.hidden && s.hidden(S, lerp(pd[0], pd[1], e), q0)) { side = false; if (under) under[i] = 1; } else at(S === 'L' ? 'left' : 'right', s.side, e, S !== 'L');
       }
       // no view shows the inner side of a limb or what an arm covers: that takes the paint that is a little away from the edge, where there is no shadow
       const inner = side ? null : [0, 0, 0, 0];
       if (inner) {
         face(clamp(u, -0.68, 0.68)); for (let e2 = 0; e2 < 4; e2++) inner[e2] = c[e2];
+        // one place can be on a drawn line, which would become a black patch: there, the middle tone of some places around it
+        if (s.level) { const some = [0.52, 0.6, 0.68, 0.76].map((k) => { face((u < 0 ? -1 : 1) * Math.min(k, Math.max(Math.abs(u), 0.52))); return c.slice(); }).sort((p, q) => p[0] + p[1] + p[2] - q[0] - q[1] - q[2]), lum = (q) => q[0] + q[1] + q[2] + 12, line = 1 - smooth(0.4, 0.7, lum(inner) / lum(some[2])); for (let e2 = 0; e2 < 4; e2++) inner[e2] = lerp(inner[e2], some[2][e2], line); }
         // a wide cloth has drawn folds: the middle tone of some places near there, and not a fold that would go all the way down
         if (s.hem) { const some = [0.35, 0.45, 0.55, 0.65, 0.75].map((k) => { face((u < 0 ? -1 : 1) * Math.min(k, Math.max(Math.abs(u), 0.35))); return c.slice(); }).sort((p, q) => p[0] + p[1] + p[2] - q[0] - q[1] - q[2]); for (let e2 = 0; e2 < 4; e2++) inner[e2] = some[2][e2]; }
       }
       const blend = s.hem ? [1 - smooth(0.04, 0.3, facing), 1 - smooth(0.66, 0.92, facing), 1 - smooth(0.5, 0.78, facing)] : [0, 1, 1 - smooth(0.5, 0.78, facing)]; // a cloth shows more than the view that painted it
       for (let e = 0; e < 3; e++) {
-        if (inner && (e === 1 || s.hem)) { const w1 = e ? 1 : blend[0]; for (let k2 = 0; k2 < 4; k2++) a[k2] = lerp(a[k2], inner[k2], w1); }
+        if (inner && (e === 1 || s.hem || (e && under && under[i]))) { const w1 = !e ? blend[0] : e === 1 || s.hem ? 1 : blend[2]; for (let k2 = 0; k2 < 4; k2++) a[k2] = lerp(a[k2], inner[k2], w1); }
         const w = side ? blend[e] : 0, A = a[3] * (1 - w) + c[3] * w, o = paint[e];
         if (!A) continue;
         const R = (a[0] * a[3] * (1 - w) + c[0] * c[3] * w) / A, G = (a[1] * a[3] * (1 - w) + c[1] * c[3] * w) / A, L = (a[2] * a[3] * (1 - w) + c[2] * c[3] * w) / A;
@@ -320,6 +345,7 @@ function tube(s) {
       }
     }
   }
+  if (under) for (const e of [1, 2]) level(paint[e], under, N);
   if (s.diagonal) for (const view of s.diagonal) paint.push(project(pos, rows, N, view, slices.map((q) => (s.clampY ? clamp(q[0], s.clampY[0], s.clampY[1]) : q[0]))));
   const mesh = { rows, columns: N, closed: true, pos, paint };
   return s.detail ? coarsen(mesh, FR, FC) : mesh;
@@ -475,9 +501,9 @@ function second(staff, want, shoulder, A) {
 
 /**
  * The size of what a figure wears around its trunk and its thighs, measured in the surfaces: [[bone, [[height, middle x, middle z, half width, to the front, to the back], ...]], ...].
- * chests, legs: surfaces of every outfit that counts.
+ * chests, legs: surfaces of every outfit that counts. pelvis: true to measure the hips too, where a hand hangs.
  */
-function girth(rig, chests, legs) {
+function girth(rig, chests, legs, pelvis) {
   const J = rig.joints, more = 0.028, R = 5, out = [];
   const around = (meshes, y, side) => {
     const e = [Infinity, -Infinity, Infinity, -Infinity];
@@ -487,6 +513,7 @@ function girth(rig, chests, legs) {
   const rows = (meshes, lo, hi, side) => Array.from({ length: R + 1 }, (_, i) => around(meshes, lerp(lo, hi, i / R), side)).filter(Boolean);
   out.push(['chest', rows(chests, J.hips[1], rig.armpit)]);
   for (const [S, side] of [['L', 1], ['R', -1]]) out.push(['thigh.' + S, rows(legs, J.knee[1], J.hip[1] - 0.01, side)]);
+  if (pelvis) out.push(['hips', rows(chests.concat(legs), J.hip[1] - 0.07, J.hips[1] + 0.05)]);
   return out.filter((e) => e[1].length > 1);
 }
 
@@ -507,6 +534,26 @@ function wayOut(girths, bones, a, b) {
     if (all > 1e-20) { any = true; deep /= all; const w = apply(M, to.map((v, i) => v / all / Math.sqrt(k[i]))), far = (deep * deep) / (deep + 0.02); for (let i = 0; i < 3; i++) way[i] += w[i] * far; } // it begins softly
   }
   return any ? way : null;
+}
+
+/** The smallest turn that takes the direction a to the direction b. */
+function turnTo(a, b) {
+  const [x, y, z] = cross(a, b), c = dot(a, b), k = 1 / (1 + Math.max(c, -0.99));
+  return [c + x * x * k, x * y * k - z, x * z * k + y, x * y * k + z, c + y * y * k, y * z * k - x, x * z * k - y, y * z * k + x, c + z * z * k];
+}
+
+/**
+ * Turn of a free arm around its shoulder that keeps the hand out of the trunk and of the thighs: a figure with wide hips moves its arms farther from them.
+ * from: the shoulder. elbow, palm: from there, in this pose.
+ */
+function aside(body, bones, from, elbow, palm) {
+  let R = null;
+  for (let i = 0; i < 6; i++) {
+    const P = R ? apply(R, palm) : palm, E = R ? apply(R, elbow) : elbow, w = wayOut(body, bones, add(from, far3(E, sub(P, E), 0.45)), add(from, P));
+    if (!w) break;
+    const Q = turnTo(unit(P), unit(add(P, w))); R = R ? mul(Q, R) : Q;
+  }
+  return R;
 }
 
 /**
@@ -546,9 +593,9 @@ function posed(rig, pose) {
     const side = S === 'L' ? 1 : -1, arm = p['arm' + S], h = p['hand' + S], at = (q) => [q[0] * side, q[1], q[2]], sh = at(J.shoulder), el = at(J.elbow), wr = at(J.wrist);
     // the shoulder goes up with a raised arm
     const up = smooth(50, 170, Math.hypot(arm[0], arm[1]));
-    const R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
+    let R1 = mul(spine, mul(rotX(-arm[0]), mul(rotZ(side * arm[1]), rotY(side * arm[3]))));
     const rest1 = toward(sub(el, sh)), rest2 = toward(sub(wr, el)), own = (R) => { const H = mul(R, euler([h[0], side * h[1], side * h[2]])); return h[0] || h[1] || h[2] ? mul(grasp(R, [H[2], H[5], H[8]]).hand, rotZ(clamp(side * h[2], -WRIST.flex, WRIST.flex))) : H; }; // the wrist as the pose says it
-    const R2 = mul(R1, rotX(-arm[2])), holds = staff ? (S === 'R' ? 1 : clamp(p.left[0], 0, 1)) : 0;
+    let R2 = mul(R1, rotX(-arm[2])); const holds = staff ? (S === 'R' ? 1 : clamp(p.left[0], 0, 1)) : 0;
     if (holds) {
       // the arm goes to the weapon: the hand closes around it, and goes on in the direction of the forearm as far as the weapon lets it
       const P = S === 'R' ? staff.P : second(staff, p.left[1], move(chest, sh), rig.arm), palm = at(rig.hand.map((v, i) => (i ? v : Math.abs(v)))), l1 = Math.hypot(...sub(el, sh)), l2 = Math.hypot(...sub(wr, el)), high = smooth(50, 170, (Math.acos(clamp(-unit(sub(P, move(chest, sh)))[1], -1, 1)) * 180) / Math.PI);
@@ -569,6 +616,10 @@ function posed(rig, pose) {
         const off = sub(move(hand, palm), staff.P); staff = { P: add(staff.P, off), Q: add(staff.Q, off), d: staff.d };
       }
     } else {
+    if (rig.body) {
+      const E = apply(mul(R1, transpose(rest1)), sub(el, sh)), from = move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), Q = aside(rig.body, out, from, E, add(E, apply(mul(R2, transpose(rest2)), sub(at(rig.hand.map((v, i) => (i ? v : Math.abs(v)))), el))));
+      if (Q) { R1 = mul(Q, R1); R2 = mul(Q, R2); }
+    }
     const upper = put('upper.' + S, R1, sh, move(chest, add(sh, [-side * 0.012 * up, 0.03 * up, 0])), rest1), fore = put('fore.' + S, R2, el, move(upper, el), rest2);
     if (S === 'R' && p.blade) {
       // blade: where the weapon points, [up, to the left, turn on itself] in degrees: 0 = to the front, 90 = up, 180 = over the head to the back.
@@ -897,12 +948,13 @@ const around1 = (r, W) => { const key = r + ':' + W, known = around1.known || (a
 
 /**
  * Finish of a large sprite: every pixel is the mean of its samples, so the edges, the line around the figure and the dark edges between its parts are clean.
+ * Two parts of nearly the same colour have a stronger edge, or a hand before the trousers would not be seen; skin: [head, trunk], the groups where it goes on without one.
  * own: for a layer, what each part is: 1 = the layer, 2 = drawn after it, 3 = drawn after it but before its second picture, 0 = the rest. What is
  * drawn later hides its own share of a pixel, so the layer fills that share and no gap shows between two pieces. Then the picture has `over`, the
  * opacity for the second picture, and `z`, the depth of the layer.
  */
 function soften(fr, o) {
-  const opt = Object.assign({ sharp: 0.55, line: [22, 17, 20], gap: 0.035, inner: 0.5, width: 1, own: null }, o), { soft: buf, size, box, parts, depth } = fr, { W, ss, id, rgb } = buf, own = opt.own, n = size * size, out = new Uint8ClampedArray(n * 4), all = ss * ss;
+  const opt = Object.assign({ sharp: 0.55, line: [22, 17, 20], gap: 0.035, inner: 0.5, width: 1, own: null, skin: [] }, o), { soft: buf, size, box, parts, depth } = fr, { W, ss, id, rgb } = buf, own = opt.own, n = size * size, out = new Uint8ClampedArray(n * 4), all = ss * ss;
   if (buf.turn !== fr.turn) throw new Error('This picture was finished too late: another one took its place');
   const mark = buf.mark || (buf.mark = new Uint8Array(W * W)), group = Int16Array.from(parts, (p) => p.group), line = around1(opt.width * ss, W), dark = around1(Math.max(1, opt.width * ss * 0.5), W), SIDE = [-1, 1, -W, W];
   const x0 = box[0] * ss, x1 = (box[2] + 1) * ss - 1, y0 = box[1] * ss, y1 = (box[3] + 1) * ss - 1, M = Math.ceil(opt.width * ss) + 1;
@@ -912,7 +964,11 @@ function soften(fr, o) {
     for (let e = 0; e < 4; e++) {
       const p = k + SIDE[e], b = id[p];
       if (b < 0) { if (opt.line) for (const d of line) if (id[k + d] < 0) mark[k + d] = 1; break; }
-      if (group[b] !== group[a] && buf.depth[p] - buf.depth[k] > opt.gap) { const z = buf.depth[p] - opt.gap; for (const d of dark) { const q = k + d; if (id[q] >= 0 && group[id[q]] === group[a] && buf.depth[q] < z) mark[q] = 2; } }
+      if (group[b] !== group[a] && buf.depth[p] - buf.depth[k] > opt.gap) {
+        const z = buf.depth[p] - opt.gap, far = Math.abs(rgb[p * 3] - rgb[k * 3]) + Math.abs(rgb[p * 3 + 1] - rgb[k * 3 + 1]) + Math.abs(rgb[p * 3 + 2] - rgb[k * 3 + 2]), same = far < 75;
+        if (same && group[b] === opt.skin[0] && group[a] === opt.skin[1]) continue;
+        for (const d of same ? line : dark) { const q = k + d; if (id[q] >= 0 && group[id[q]] === group[a] && buf.depth[q] < z && mark[q] !== 3) mark[q] = same ? 3 : 2; }
+      }
     }
   }
   const base = new Float32Array(n * 4), rest = new Uint8Array(n * 3), zs = own ? new Float32Array(n).fill(-Infinity) : null, light = new Float32Array(n);
@@ -921,7 +977,7 @@ function soften(fr, o) {
     for (let j = 0; j < ss; j++) for (let i = 0, k = (y * ss + j) * W + x * ss; i < ss; i++, k++) {
       const a = id[k]; if (a < 0) { if (mark[k] === 1) l++; continue; }
       const what = own ? own[a] : 1; if (what !== 1) { if (what) later++; if (what === 2) over++; continue; }
-      m++; R += rgb[k * 3]; G += rgb[k * 3 + 1]; B += rgb[k * 3 + 2]; shade += mark[k] === 2 ? opt.inner : 1; z += buf.depth[k];
+      m++; R += rgb[k * 3]; G += rgb[k * 3 + 1]; B += rgb[k * 3 + 2]; shade += mark[k] === 3 ? opt.inner * 0.8 : mark[k] === 2 ? opt.inner : 1; z += buf.depth[k];
     }
     if (m) { base[q * 4] = R / m; base[q * 4 + 1] = G / m; base[q * 4 + 2] = B / m; base[q * 4 + 3] = m; light[q] = shade / m; if (zs) zs[q] = z / m; }
     rest[q * 3] = l; rest[q * 3 + 1] = later; rest[q * 3 + 2] = over;
@@ -1038,5 +1094,5 @@ function poseAt(keys, t, loop, rest) {
 /** The n poses of an animation. */
 function tween(keys, n, loop, rest) { return Array.from({ length: n }, (_, f) => poseAt(keys, loop ? f / n : n > 1 ? f / (n - 1) : 0, loop, rest)); }
 
-return { cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, solid, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, WRIST, missed, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
+return { wayOut, level, cutout, tones, vivid, posterize, tidy, unline, sample, runs, along, shrink, miniature, cut, swing, B, tube, plate, solid, attach, bend, posed, girth, toward, buffer, wipe, boxOf, raster, project, place, turned, frame, finish, palette, limit, poseAt, tween, paintFor, camera, WRIST, missed, BONES, REST, clamp, lerp, smooth, sub, transpose, Canvas, mul, apply, add, rotX, rotY, rotZ, euler };
 });

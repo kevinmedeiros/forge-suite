@@ -13,7 +13,7 @@ const { clamp, lerp, smooth } = turn, TAU = 2 * Math.PI, wave = (t, late) => Mat
 /** The parts of a pose and how many numbers each one has; 0 = one number that is not in a list. */
 const SIZES = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 0, track: 0, plant: 0, butt: 0, root: 3, hips: 3, spine: 3, head: 3, armR: 4, armL: 4, legR: 4, legL: 4, footR: 5, footL: 5, handR: 3, handL: 3, blade: 3, hold: 3, end: 3, left: 2, elbow: 2, cape: 4, hair: 3 };
 /** Guard: knees soft, left side in front, the weapon ready. Every movement begins and ends in it. */
-const STAND = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 1, track: 0.86, root: [0, -0.04, 0], hips: [0, -14, 0], spine: [7, -18, 0], head: [-5, 15, 0], armR: [0, 24, 32, 0], armL: [20, 18, 66, -8], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], footL: [0.006, 0, 0.1, 0, 6], footR: [0.01, 0, -0.1, 0, 34], handR: [34, 30, 0], handL: [0, 0, 0], blade: [-18, -19, 40] };
+const STAND = { y: 0, z: 0, pitch: 0, turn: 0, stretch: 1, track: 0.86, root: [0, -0.04, 0], hips: [0, -14, 0], spine: [7, -18, 0], head: [-5, 15, 0], armR: [0, 24, 32, 0], armL: [4, 33, 42, 0], legR: [0, 4, 0, 0], legL: [0, 4, 0, 0], footL: [0.006, 0, 0.1, 0, 6], footR: [0.01, 0, -0.1, 0, 34], handR: [34, 30, 0], handL: [0, 0, 0], blade: [-18, -19, 40] };
 /**
  * A long weapon - a staff, a spear - stands on the ground at the right side, and the hand closes around it at the height of the chest. Seen from
  * some directions that place is in front of the face: there the hand is a little more to the side, or to the front.
@@ -50,7 +50,7 @@ function idle(t, yaw, has) {
     const r = staffRest(yaw, has), [x, z] = sideOf(yaw);
     return Object.assign({}, STAND, r, body, { hips: [0, r.hips[1] + 2 * side, 1.2 * side], spine: [8 - 4 * b, r.spine[1] + 2 * side, side], head: [-5 + 2 * late, r.head[1] - 2 * side, 0], armL: [4 - 5 * late, 18 + 4 * late, 40 - 8 * late, 0], hold: [x, -0.42 - 0.03 * late, z + 0.02 * late] });
   }
-  return Object.assign({}, STAND, body, { hips: [0, -14 + 2 * side, 1.2 * side], spine: [9 - 4 * b, -18 + 3 * side, 1 * side], head: [-5 + 2 * late, 15 - 2 * side, 0], armR: [0 - 3 * late, 24 + 3 * late, 34 - 3 * late, 0], armL: [20 - 6 * late, 18 + 5 * late, 68 - 8 * late, -8], blade: [-18 + 3 * later, -19 + 2 * side, 40] });
+  return Object.assign({}, STAND, body, { hips: [0, -14 + 2 * side, 1.2 * side], spine: [9 - 4 * b, -18 + 3 * side, 1 * side], head: [-5 + 2 * late, 15 - 2 * side, 0], armR: [0 - 3 * late, 24 + 3 * late, 34 - 3 * late, 0], armL: [4 - 4 * late, 33 + 3 * late, 42 - 5 * late, 0], blade: [-18 + 3 * later, -19 + 2 * side, 40] });
 }
 /** The end of a staff on the way: it stands on the ground as long as the foot of the other side, and goes to the front with it. */
 const STICK = { stand: 0.5, front: 0.235, back: 0.1616, heel: 0, toe: 0, roll: 0, lift: 0.07 };
