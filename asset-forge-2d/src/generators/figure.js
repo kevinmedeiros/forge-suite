@@ -525,7 +525,8 @@ function create(spec) {
       return out;
     },
     gloves: (g, end) => LR.flatMap((S) => {
-      const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), closed = (pose) => !!HANDLE[S] && !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > 0.5;
+      const arm = make(g, 'arm.' + S, { fromY: lerp(g.r.wrist, g.r.hand, 0.14), to: end, capFrom: 0.006, grow: bare(g) ? 0 : 0.03 }), joint = T.B['hand.' + S], closed = (pose) => !!HANDLE[S] && !!pose.grip && pose.grip[S === 'R' ? 0 : 1] > 0.5;
+      arm.mesh.bone.forEach((b, i, all) => { if (b === joint) all[i] = T.B['fore.' + S]; }); // the cuff stays on the arm when the wrist bends: the hand has its own shape
       const fist = (radius, when) => fistOf(g, S, radius).map(({ name, mesh }) => ({ name, holds: radius > 0, mesh: T.attach(rig, mesh, 'hand.' + S), group: GROUP['arm.' + S], bone: 'hand.' + S, when }));
       return [arm, ...fist(0, (pose) => !closed(pose)), ...(HANDLE[S] ? fist(HANDLE[S], closed) : [])];
     }),
