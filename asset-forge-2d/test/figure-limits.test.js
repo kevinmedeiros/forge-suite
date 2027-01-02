@@ -10,16 +10,16 @@ const { sheet, objects, shield } = require('../test-helpers/mannequin');
 const body = sheet({ height: 400 }), sword = (more) => Object.assign({ kind: 'weapon', image: objects(), index: 0 }, more);
 const make = (more) => figure.create(Object.assign({ height: 32, body }, more));
 
-test('no sword drags on the ground when the figure walks or runs, and a movement where it does is announced', () => {
-  const low = { duration: 600, loop: true, way: 0.6, keys: [[0, { armR: [0, 10, 0, 0], blade: [-60, -10, 0], footL: [0, 0, 0.1, 0, 0], footR: [0, 0, -0.1, 0, 0] }]] };
-  const c = make({ items: { short: sword(), long: sword({ length: 0.78 }) }, motions: { crawl: low } }), [x, y, z] = c.rig.hand;
+test('no sword drags on the ground in any movement, and a movement of one\'s own where it does is announced', () => {
+  const low = { duration: 600, loop: true, way: 0.6, keys: [[0, { armR: [0, 10, 0, 0], blade: [-60, -10, 0], footL: [0, 0, 0.1, 0, 0], footR: [0, 0, -0.1, 0, 0] }]] }, dig = Object.assign({}, low, { loop: false, way: undefined });
+  const c = make({ items: { short: sword(), long: sword({ length: 0.78 }) }, motions: { crawl: low, dig } }), [x, y, z] = c.rig.hand;
   // from the hand to the point there is 0.48 of the height of the figure, and 0.66 with the long one
-  for (const [name, least] of [['walk', [0.25, 0.2]], ['run', [0.6, 0.6]]]) for (let i = 0; i < 24; i++) {
+  for (const [name, least, hand] of [['walk', [0.35, 0.3], 0.44], ['run', [0.6, 0.6], 0.44], ['idle', [0.25, 0.2], 0.44], ['block', [0.25, 0.2], 0.3], ['cast', [0.25, 0.2], 0.3], ['hurt', [0.1, 0.1], 0.3], ['attack', [0.01, -0.03], 0.1]]) for (let i = 0; i < 24; i++) {
     const { M, T } = turn.posed(c.rig, c.motion(name).at(i / 24, 0, { weapon: true }))[turn.B.tool], up = (length) => turn.add(turn.apply(M, [-x, y, z + length]), T)[1], where = name + ' ' + (i / 24).toFixed(2);
     [0.48, 0.66].forEach((length, k) => assert.ok(up(length) > least[k], where + ': the point is at ' + up(length).toFixed(2)));
-    assert.ok(up(0) > 0.44 && up(0) < 0.72, where + ': the hand is at ' + up(0).toFixed(2) + ', far from the waist');
+    assert.ok(up(0) > hand && (!['walk', 'run', 'idle', 'block'].includes(name) || up(0) < 0.72), where + ': the hand is at ' + up(0).toFixed(2) + ', far from the waist');
   }
-  assert.deepEqual(c.notes.items.map((n) => [n.code, n.item, /"(\w+)"/.exec(n.text)[1]]), [['ground', 'long', 'crawl']]); assert.match(c.notes.items[0].fix, /raise the point with "blade"/);
+  assert.deepEqual(c.notes.items.map((n) => [n.code, n.item, /"(\w+)"/.exec(n.text)[1]]), [['ground', 'long', 'crawl'], ['ground', 'long', 'dig']]); assert.match(c.notes.items[0].fix, /raise the point with "blade"/);
 });
 
 test('a pose with a mistake is refused with the place of the mistake', () => {

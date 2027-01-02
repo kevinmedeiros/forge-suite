@@ -613,11 +613,11 @@ function create(spec) {
     for (const yaw of [0].concat((def.by && def.by.yaws) || [])) for (const t of times) { const a = T.missed(rig, m.at(t, yaw, { weapon: true })); if (a > worst + 0.5) { worst = a; when = t; } }
     if (worst > 15) (notes.motions = notes.motions || []).push({ level: 'warning', code: 'wrist', motion: n, text: 'at ' + when.toFixed(2) + ' the blade points where no wrist can turn it, so it stays ' + Math.round(worst) + ' degrees away.', fix: 'Move the arm with "armR" so that the forearm follows the blade, or change "blade".' });
   }
-  // on the way, a blade is carried and not dragged
+  // on the way, a blade is carried and not dragged; in a blow of one's own it can come near the ground, but not into it
   for (const [name, e] of held1) for (const n of Object.keys(table)) {
-    const m = move(n); if (!m.way) continue;
-    const least = Math.min(...Array.from({ length: 24 }, (_, i) => { const p = m.at(i / 24, 0, { weapon: true }), b = T.posed(rig, p)[T.B.tool]; return p.footL || p.footR ? T.add(T.apply(b.M, e.tip), b.T)[1] + (p.y || 0) : 1; }));
-    if (least < 0.02) (notes.items = notes.items || []).push({ level: 'warning', code: 'ground', item: name, text: 'Its point goes along the ground in the movement "' + n + '".', fix: 'Use a smaller "length"' + (own(spec.motions || {}, n) ? ', or raise the point with "blade" in this movement.' : ', or say "staff": true for a long weapon that is carried upright.') });
+    const m = move(n), mine = own(spec.motions || {}, n); if (!m.way && !mine) continue;
+    const least = Math.min(...Array.from({ length: 24 }, (_, i) => { const p = m.at(i / 24, 0, { weapon: true }), b = T.posed(rig, p)[T.B.tool]; return (m.way || p.blade) && (p.footL || p.footR) ? T.add(T.apply(b.M, e.tip), b.T)[1] + (p.y || 0) : 1; }));
+    if (least < (m.way ? 0.02 : -0.03)) (notes.items = notes.items || []).push({ level: 'warning', code: 'ground', item: name, text: 'Its point goes ' + (m.way ? 'along' : 'into') + ' the ground in the movement "' + n + '".', fix: 'Use a smaller "length"' + (mine ? ', or raise the point with "blade" in this movement.' : ', or say "staff": true for a long weapon that is carried upright.') });
   }
 
   /** One picture: { outfit, animation, time: 0 to 1, direction, view } */
